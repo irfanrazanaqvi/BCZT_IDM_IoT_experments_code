@@ -1,7 +1,7 @@
 \section{Industrial Requirements, System and Threat Model}\label{sec:model}
 
 \subsection{Requirements Specific to Industrial Settings}\label{sec:reqs}
-Applying the generic goals of Zero Trust and blockchain identity to a plant produces six requirements that shape the design. They are our own reading of OT security guidance \cite{stouffer2023sp80082} and of the identity literature surveyed above, and they are not a standard.
+Six requirements shape the design. They are our own reading of OT security guidance \cite{stouffer2023sp80082} and of the identity literature surveyed above, and they are not a standard.
 \begin{itemize}[leftmargin=1.1em,itemsep=0pt,topsep=1pt]
   \item \textbf{R1 Multi-party authority.} No single organization, whether operator, manufacturer or integrator, may revoke or reinstate a device on its own.
   \item \textbf{R2 Consequence-aware verification.} The more a target resource matters, the more evidence a request needs before it is accepted. Reading telemetry is not the same as rewriting a controller's program.
@@ -10,7 +10,7 @@ Applying the generic goals of Zero Trust and blockchain identity to a plant prod
   \item \textbf{R5 Recall at fleet scale.} It must be possible to withdraw a vulnerable firmware generation from thousands of devices within a bounded number of blocks.
   \item \textbf{R6 Auditability.} Every decision, including those made locally for speed, must be attributable and show tampering afterwards.
 \end{itemize}
-\emph{Scope.} We address the supervisory, engineering and maintenance plane: historian writes, setpoint changes, program and firmware downloads, and telemetry reads. Hard real-time cyclic I/O between a controller and its field devices, which needs determinism at the millisecond or microsecond level, is outside our scope. Authorizing each message would be unsuitable there. That traffic stays protected by segmentation and by device-level mechanisms, which this architecture complements and does not replace.
+\emph{Scope.} We address the supervisory, engineering and maintenance plane: historian writes, setpoint changes, program and firmware downloads, and telemetry reads. Hard real-time cyclic I/O between a controller and its field devices, which needs determinism at the millisecond or microsecond level, is outside our scope. Authorizing each message would be unsuitable there.
 
 \subsection{System Model and Assumptions}\label{sec:sysmodel}
 Each device in $\mathcal{D}$ holds a signing key pair $(sk_i,pk_i)$ generated at commissioning. The exception is a \emph{legacy} subset, which a protocol gateway represents through a proxy identity. Zone gateways serve as Policy Enforcement Points (PEPs). A trust oracle $\mathcal{O}$ with key $sk_\mathcal{O}$ attests the context signals. A provisioning service holds the registrar role, and an optional set of $N$ voters (for example the manufacturer, the operator and an auditor) governs revocation. A consortium of $V$ validators runs a permissioned PoA chain. We make the following assumptions:

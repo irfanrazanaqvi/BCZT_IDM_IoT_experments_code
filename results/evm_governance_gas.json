@@ -1,0 +1,62 @@
+[
+  {
+    "N": 5,
+    "quorum": 3,
+    "deploy_gas": 1190635,
+    "propose_gas": 75576,
+    "first_vote_gas": 78090,
+    "final_vote_gas_incl_revocation": 102506,
+    "total_gas_to_revoke": 317162,
+    "revoked": true
+  },
+  {
+    "N": 7,
+    "quorum": 4,
+    "deploy_gas": 1281403,
+    "propose_gas": 75576,
+    "first_vote_gas": 78090,
+    "final_vote_gas_incl_revocation": 102506,
+    "total_gas_to_revoke": 378152,
+    "revoked": true
+  },
+  {
+    "N": 9,
+    "quorum": 5,
+    "deploy_gas": 1372195,
+    "propose_gas": 75576,
+    "first_vote_gas": 78090,
+    "final_vote_gas_incl_revocation": 102506,
+    "total_gas_to_revoke": 439142,
+    "revoked": true
+  },
+  {
+    "N": 11,
+    "quorum": 6,
+    "deploy_gas": 1462963,
+    "propose_gas": 75564,
+    "first_vote_gas": 78090,
+    "final_vote_gas_incl_revocation": 102506,
+    "total_gas_to_revoke": 500120,
+    "revoked": true
+  },
+  {
+    "N": 15,
+    "quorum": 8,
+    "deploy_gas": 1644523,
+    "propose_gas": 75576,
+    "first_vote_gas": 78090,
+    "final_vote_gas_incl_revocation": 102506,
+    "total_gas_to_revoke": 622112,
+    "revoked": true
+  },
+  {
+    "N": 21,
+    "quorum": 11,
+    "deploy_gas": 1916863,
+    "propose_gas": 75576,
+    "first_vote_gas": 78078,
+    "final_vote_gas_incl_revocation": 102494,
+    "total_gas_to_revoke": 804950,
+    "revoked": true
+  }
+]

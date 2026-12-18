@@ -1,0 +1,72 @@
+\DocumentMetadata{lang=en-US, pdfversion=1.7}
+\documentclass[10pt,twocolumn]{article}
+\usepackage[top=0.75in,bottom=0.75in,left=0.68in,right=0.68in,columnsep=0.22in]{geometry}
+\usepackage{mathtools}
+\usepackage{times}
+\usepackage{amsmath,amssymb,amsthm}
+\newtheorem{proposition}{Proposition}
+\theoremstyle{plain}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{caption}
+\usepackage[pdftitle={Blockchain-Enabled Zero Trust Identity Management for Industrial IoT with Tiered Authorization and Quorum-Governed Revocation},pdfsubject={Industrial IoT identity management, Zero Trust, blockchain},pdfkeywords={Industrial IoT; Zero Trust; Blockchain; Decentralized Identifiers; Revocation Governance},pdflang={en-US},pdfdisplaydoctitle=true,colorlinks=true,citecolor=blue!55!black,urlcolor=blue!55!black,linkcolor=blue!55!black]{hyperref}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{balance}
+\usepackage{listings}
+\usepackage{xcolor}
+
+\titlespacing*{\section}{0pt}{5pt}{2pt}
+\titlespacing*{\subsection}{0pt}{3pt}{1pt}
+\setlength{\abovedisplayskip}{3pt}
+\setlength{\belowdisplayskip}{3pt}
+\setlength{\textfloatsep}{6pt}
+\setlength{\intextsep}{5pt}
+\titleformat{\section}{\normalfont\large\bfseries}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalfont\bfseries}{\thesubsection}{0.6em}{}
+
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  backgroundcolor=\color{gray!8},
+  frame=single,
+  breaklines=true,
+  columns=fullflexible,
+  keywordstyle=\color{blue!60!black}\bfseries,
+  commentstyle=\color{green!40!black}
+}
+
+\captionsetup{font=small,labelfont=bf}
+
+\newcommand{\paperTitle}{Blockchain-Enabled Zero Trust Identity Management for Industrial IoT with Tiered Authorization and Quorum-Governed Revocation}
+
+\title{\paperTitle}
+\author{
+\normalsize Syed Irfan Raza Naqvi$^{1}$, Muhammad Umar Aftab$^{2}$, Ahmad Mohsin$^{3,*}$, Rana Asif Rehman$^{4}$, Sayed Qaiser Ali Shah$^{5}$ \\
+\small $^{1}$Department of Computer Science, FAST National University of Computer and Emerging Sciences (FAST-NUCES), 852-B Faisal Town, Lahore 54770, Pakistan \\
+\small $^{2}$Department of Computer Science, FAST-NUCES, Chiniot-Faisalabad Campus, Faisalabad-Chiniot Road, Loonaywala Stop, Chiniot, Punjab, Pakistan \\
+\small $^{3}$School of Science, Computing and Security Discipline, Edith Cowan University, Joondalup WA 6027, Australia \\
+\small $^{4}$Faculty of Engineering and Technology, Muscat University, P.O. Box 550, PC 130, Al Ghubra North, Muscat, Sultanate of Oman \\
+\small $^{5}$Department of Computer Science, International Islamic University (IIU), Sector H-10, Islamabad 44000, Pakistan \\
+\small $^{*}$Corresponding author: A. Mohsin, \texttt{a.mohsin@ecu.edu.au} \\
+\small \texttt{l259000@lhr.nu.edu.pk}, \texttt{irfanrazanaqvi9@gmail.com}, \texttt{umar.aftab@nu.edu.pk}, \texttt{rasif@muscatuniversity.edu.om}, \texttt{qaiser.ali@iiu.edu.pk}
+}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Industrial plants run long-lived legacy devices shared by organizations. Tokens and refreshed revocation lists suit this poorly: a revoked device keeps working until its token expires or the list refreshes, no party trusted by all can revoke it, and a single trust threshold covers every request. We present a blockchain-enabled Zero Trust architecture for industrial IoT identity. Three contracts on a permissioned ledger hold identity and status, a tiered access policy with an anomaly gate and time-bound attestations, and quorum-voted revocation, reinstatement and recall. Gateways decide routine requests locally on replicated ledger state and high-consequence requests on-chain. We prove seven properties; the fast-path exposure bound holds only if replicas stay within an assumed lag. Measured from the submission of a revocation, both paths accepted about two requests at one request per second, against 33--147 for token and list baselines. An ablation shows that the anomaly veto does the work at the two critical tiers, cutting full-spoofing acceptance from 100\% and 53\% to 0\%. A non-linear score does the same, and an attacker that keeps its anomaly low passes every variant. With detector scores from three real datasets, the policy accepted under 1\% of seen attack types but 6.6--11.9\% of held-out types, and 29--77\% under an adaptive attacker. Gates calibrated on legitimate traffic alone let 65--100\% of attacks through for an unsupervised detector. On a four-validator Besu network across four cloud regions (single runs, earlier contract version), calls were final within one 2\,s block. Posture and network signals are synthetic.
+\end{abstract}
+
+\input{sec_intro}
+\input{sec_related}
+\input{sec_model}
+\input{sec_architecture}
+\input{sec_security}
+\input{sec_implementation}
+\input{sec_evaluation}
+\input{sec_discussion}
+\input{sec_conclusion}

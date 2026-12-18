@@ -1,0 +1,1069 @@
+\documentclass[preprint,11pt,a4paper]{elsarticle}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx,booktabs,longtable,array,url,calc}
+\providecommand{\real}[1]{#1}
+\usepackage[hidelinks]{hyperref}
+\usepackage{newunicodechar}
+\newunicodechar{→}{\ensuremath{\rightarrow}}
+\newunicodechar{≥}{\ensuremath{\geq}}
+\newunicodechar{≤}{\ensuremath{\leq}}
+\newunicodechar{≈}{\ensuremath{\approx}}
+\newunicodechar{×}{\ensuremath{\times}}
+\newunicodechar{−}{\ensuremath{-}}
+\newunicodechar{†}{\ensuremath{\dagger}}
+\newunicodechar{‑}{-}
+\newunicodechar{​}{}
+\newunicodechar{Δ}{\ensuremath{\Delta}}
+\newunicodechar{▫}{\ensuremath{\cdot}}
+\newunicodechar{ }{\,}
+\usepackage{etoolbox}
+\AtBeginEnvironment{longtable}{\small\setlength{\tabcolsep}{3pt}}
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\setcounter{secnumdepth}{3}
+\journal{Journal of Information Security and Applications}
+\begin{document}
+\begin{frontmatter}
+
+\title{Blockchain-Enabled Zero Trust Identity Management for Industrial IoT with Tiered Authorization and Quorum-Governed Revocation}
+
+\author[a]{Syed Irfan Raza Naqvi}
+\author[b]{Muhammad Umar Aftab}
+\author[c]{Ahmad Mohsin\corref{cor1}}
+\author[d]{Rana Asif Rehman}
+\author[e]{Sayed Qaiser Ali Shah}
+
+\affiliation[a]{organization={Department of Computer Science, FAST National University of Computer and Emerging Sciences (FAST-NUCES), 852-B Faisal Town, Lahore 54770, Pakistan}}
+\affiliation[b]{organization={Department of Computer Science, FAST-NUCES, Chiniot-Faisalabad Campus, Faisalabad-Chiniot Road, Loonaywala Stop, Chiniot, Punjab, Pakistan}}
+\affiliation[c]{organization={School of Science, Computing and Security Discipline, Edith Cowan University, 270 Joondalup Drive, Joondalup WA 6027, Australia}}
+\affiliation[d]{organization={Faculty of Engineering and Technology, Muscat University, P.O. Box 550, PC 130, Al Ghubra North, Muscat, Sultanate of Oman}}
+\affiliation[e]{organization={Department of Computer Science, International Islamic University (IIU), Sector H-10, Islamabad 44000, Pakistan}}
+
+\cortext[cor1]{Corresponding author: Ahmad Mohsin, \texttt{a.mohsin@ecu.edu.au}. Other author emails: \texttt{l259000@lhr.nu.edu.pk}, \texttt{irfanrazanaqvi9@gmail.com}, \texttt{umar.aftab@nu.edu.pk}, \texttt{rasif@muscatuniversity.edu.om}, \texttt{qaiser.ali@iiu.edu.pk}}
+
+\begin{abstract}
+Industrial plants run long-lived legacy devices shared by organizations. Tokens and refreshed revocation lists suit this poorly: a revoked device keeps working until its token expires or the list refreshes, no party trusted by all can revoke it, and a single trust threshold covers every request. We present a blockchain-enabled Zero Trust architecture for industrial IoT identity. Three contracts on a permissioned ledger hold identity and status, a tiered access policy with an anomaly gate and time-bound attestations, and quorum-voted revocation, reinstatement and recall. Gateways decide routine requests locally on replicated ledger state and high-consequence ones on-chain. We prove seven properties; the fast-path exposure bound holds only if replicas stay within an assumed lag. Measured from revocation submission, both paths accepted about two requests at one request per second, against 33--147 for token and list baselines. An ablation shows that the anomaly veto does the work at the two critical tiers, cutting full-spoofing acceptance from 100\% and 53\% to 0\%. A non-linear score does the same, but an attacker with low anomaly passes every variant. With detector scores from three real datasets, the policy accepted under 1\% of seen attack types but 6.6--11.9\% of held-out types, and 29--77\% under an adaptive attacker. Gates calibrated on legitimate traffic alone let 65--100\% of attacks through for an unsupervised detector. On a four-validator Besu network spanning four Google Cloud regions (single runs, earlier contract version), calls were finalized within one 2 s block. Posture and network signals are synthetic.
+\end{abstract}
+
+\begin{keyword}
+Industrial IoT \sep Blockchain \sep Decentralized identifiers \sep Zero Trust architecture \sep Identity management \sep Smart contracts \sep Revocation governance
+\end{keyword}
+
+\end{frontmatter}
+
+\section{Introduction}\label{introduction}
+
+\subsection{Motivation}\label{motivation}
+
+Most identity systems rest on assumptions that an industrial plant does not meet. Plant devices stay in service for fifteen or twenty years, communicate over protocols older than public-key cryptography, and operate on process-critical networks that cannot simply be restarted. They are also run by several organizations together: the operator of the line, the manufacturer supplying firmware, the integrator who commissioned the cell, and at times an external maintenance contractor. Operational technology (OT) security guidance puts availability and safety ahead of confidentiality, and it warns that a control which halts a process can do more harm than the attack it was meant to stop {[}1{]}. Zero Trust is a natural answer: it drops trust based on network location and asks that every access be authenticated, authorized and evaluated again {[}2, 3, 4{]}. Some early proposals have already carried it over to critical OT systems {[}5, 6{]}.
+
+The problem here is identity. In a conventional public-key infrastructure (PKI), every device holds a certificate, and withdrawing it depends on revocation lists or short certificate lifetimes. In a plant run by several parties, though, no single party is usually trusted by all the others to revoke a controller. There is a window between a decision to withdraw a device and when all the gateways comply with that decision during which a compromised or recalled device continues to operate. The first problem can be addressed by blockchain-based identity management. It anchors identifiers, keys and status on a tamper-evident ledger operated jointly by several organizations, following the decentralized-identifier (DID) model {[}7, 8, 9, 10{]}. Recent industrial work builds authentication on this basis {[}11{]}, and surveys of blockchain for the Industrial Internet of Things (IIoT) list both its promise and its unsolved problems {[}12{]}. Work that joins blockchain with Zero Trust has since appeared {[}13, 14, 15, 16, 17, 18{]}.
+
+\subsection{Problem Statement and Gap}\label{problem-statement-and-gap}
+
+Reading this literature from an operator's point of view, we find three gaps. The first is that most blockchain-IoT identity schemes authenticate a device once and then trust the session, which is the very practice Zero Trust is meant to end {[}19, 20{]}. The industrial Zero Trust proposals, in turn, generally presume that a single organization owns the policy decision point {[}6, 21{]}. The second gap is that one trust threshold covers every request, although reading a temperature and rewriting a safety-controller setpoint have very different consequences. Our analysis and experiments show that an attacker who spoofs most signals can keep a weighted score above a fixed threshold whatever its behaviour. The third gap is that almost all of these designs implicitly put every decision on the ledger, which cannot match the rates and latency of plant networks. None of them explains how to handle a manufacturer's firmware recall, a legacy device unable to hold a key, or a lost connection to the ledger. This leads to our research question:
+
+\emph{How can a consortium-operated blockchain identity registry be combined with continuous, consequence-aware authorization so that (i) revocation, including large-scale firmware recalls, takes effect without a token or list-refresh window and without any single party being able to impose it, (ii) the strength of verification scales with the criticality of the resource, and (iii) the enforcement path stays fast, available and auditable on industrial networks?}
+
+\subsection{Contributions}\label{contributions}
+
+Several of the elements below already exist in earlier work (Section~2): DIDs and key-hash registries, quorum voting, Merkle-anchored logs and weighted trust scores. What is new is letting the \emph{consequence} of a request determine where, on a single ledger, the request is decided. Routine requests are decided locally against replicated ledger state, and we prove a bound on how long a revoked device can still be accepted. For high-consequence requests the contract itself decides, and a finalized revocation takes effect at once. Revocation, including firmware recalls, requires a quorum, so that no single registrar can impose it or block it. Among the schemes we surveyed, none joins these in one policy together with a conditional exposure bound, an analysis of what the anomaly gate can and cannot stop (Proposition 7), and measurements on a validator network. Each of the three gaps above is closed by one part of the design. What we add is that all three are closed together, on one ledger and under one policy. Because the survey is not exhaustive, we claim a combination and not priority. Our contributions are these.
+
+\begin{itemize}
+\item
+  \textbf{Architecture.} A zone-aware design (Section 4) built on three smart contracts: an identity registry, a Zero Trust access policy and quorum revocation governance. It adds a tiered policy model that ties the required trust to the criticality of the target resource, an anomaly hard gate, a strict mode for safety-relevant writes, time-bound oracle attestations, governor-only revocation with a reversible quarantine that a single party can apply, and quorum-approved batch revocation for firmware recalls. (Section 4.3 also describes a protocol-gateway identity proxy for legacy devices; we do not evaluate it.)
+\item
+  \textbf{Hybrid enforcement.} Decisions follow two paths. On the fast path the zone gateway decides on its own, using its replica of the ledger state, and anchors a Merkle root of its decision log. On the audited path, the contract itself decides high-consequence requests (Section~4.5).
+\item
+  \textbf{Analysis.} A threat model for plant environments and seven proved properties. They include a bound on how long a revoked device can still be accepted on the fast path (conditional on the replica-lag assumption A5) and a result that states when a spoofing attacker passes the anomaly gate (Sections~3--5).
+\item
+  \textbf{Open implementation and measurement.} Solidity 0.8.24 contracts with gas measured for every operation, together with a Python testbed using real Ed25519 signatures. The measurements include a four-validator Hyperledger Besu network with one validator in each of four Google Cloud regions (Frankfurt, northern Virginia, Singapore and São Paulo), the most demanding deployment we tested. Section 7 reports the experiments.
+\end{itemize}
+
+\section{Related Work}\label{related-work}
+
+\subsection{Zero Trust for Industrial and OT Systems}\label{zero-trust-for-industrial-and-ot-systems}
+
+Azad et al.~survey continuous verification and micro-segmentation {[}22{]}. James et al.~review authentication and authorization schemes built on a Zero Trust model {[}20{]}. Nahar et al.~study the 6G setting, in which the density of devices makes per-request overhead a sharper concern {[}23{]}. Fernández and Brazhuk warn that ``Zero Trust'' is sometimes only a label, with no falsifiable architecture behind it {[}3{]}, while Phiayura and Teerakanok offer a migration framework together with a maturity model {[}4{]}. For OT in particular, Song et al.~propose a Zero Trust architecture for critical operational technology systems {[}5{]}, and Zanasi et al.~propose a flexible architecture for IIoT {[}6{]}. Kumar and Sharma use blockchain with dynamic access control for Industry~4.0, but without a registry anchored on DIDs {[}21{]}. Bhole and Deshmukh apply continuous trust-aware authorization to web sessions at the application layer, using browser and multi-factor signals, but not to device identity {[}24{]}. Wei et al.~place policy evaluation on the client, inside a zero-knowledge virtual machine, so that resource-constrained edge devices can check a succinct proof of an XACML (eXtensible Access Control Markup Language) decision and need not depend on a costly gateway {[}25{]}. These works set out the rules. They do not settle who owns revocation in a multi-party plant, or how a decision should be audited afterwards.
+
+\subsection{Blockchain Identity and Authentication for IIoT}\label{blockchain-identity-and-authentication-for-iiot}
+
+A review of blockchain-based decentralized identification considers limitations in the latency of revocation and interoperability {[}8{]} while a general survey of blockchain in IIoT balances the opportunities for security and privacy with the challenges of scalability and integration {[}12{]}. In a self-sovereign-identity framework on a blockchain for standardized IoT identification {[}9{]}, the authors Aguru and Erukala introduce a new method for assigning identities to objects via blockchain. Folino et al. associate identity to physically unclonable function that offers a hardware root of trust {[}10{]}. Ren et al. pair self-sovereign identity with Zero Trust for AIoT, using credentials with selective disclosure {[}26{]}. Ali et al. {[}27{]} implement access management for industrial DTs on Hyperledger Fabric, securing the manufacturer\textquotesingle s blockchain hash and delegating permissions via NFTs, and achieve response times of around 300 ms. In industrial authentication, Zhai et al. propose a lightweight IIoT scheme by fusing blockchain and Chebyshev chaotic maps for the constrained devices {[}11{]}. Liu et al. combine blockchain with privacy-preserving authentication, key agreement and attribute-based access control for IIoT {[}28{]}. A scheme by Wang et al. builds lightweight authentication and authorization for IoT on a directed-acyclic-graph ledger {[}29{]}. Deng et al. add ciphertext-policy attribute-based encryption to a self-sovereign identity scheme for resource-constrained IoT devices {[}30{]}. DAXiot demonstrates how DID challenge--response for the MQTT protocol can operate without the use of a blockchain, with approximately 21\% overhead in connection compared to the mutual Transport Layer Security (TLS) protocol, but it then does not have a shared revocation ledger {[}31{]}. For revocation itself, Mazzocca et al. propose EVOKE, which uses cryptographic accumulators, needs about 1.5 KB of state per device and spreads revocation between devices epidemically {[}32{]}. It complements an on-chain status check rather than replacing it. Höglund et al. design TinyOCSP and Bloom-filter revocation lists for constrained devices, cutting the energy and message size of certificate validation. It builds on a public key infrastructure and has no shared ledger {[}33{]}. Kumar et al.~operate a privacy-preserving identity system on a private Ethereum proof-of-authority (PoA) chain, where a decentralized voter group governs identity updates and revocations. On the live network they report about 3--4 s for registration and under 5 s for revocation {[}34{]}. It is the nearest published precedent for our governance contract, and the only live-chain figure we compare against.
+
+\subsection{Blockchain--Zero Trust Combinations}\label{blockchainzero-trust-combinations}
+
+Nie et al.~couple policy enforcement in smart contracts with inner-product encryption to obtain fine-grained access control in 6G IoT {[}14{]}. Roy and Ghosh manage attribute-based access control for IoT on Hyperledger Fabric, with decentralized authentication and formal verification {[}35{]}. Han et al. likewise combine blockchain with inner-product encryption for IoT access control {[}36{]}. Salim et al.~propose ZT-BlocIoT, which uses dynamic trusted gateways and sharding driven by reinforcement learning, and they report 2,500 transactions per second on 700 nodes at 42 ms latency {[}15{]}. Wang et al.~point out that even Zero Trust--inspired schemes for medical IoT usually authenticate once and then trust the session, and they propose continuous authentication backed by blockchain {[}19{]}. Rivera-Julio et al.~screen every message after authentication, score its freshness and context, and anchor Merkle roots of batched accept, challenge and revoke decisions on a modelled permissioned ledger. This is close to our anchoring of the decision log, but it is evaluated by simulation alone {[}37{]}. Mukta et al.~delegate Zero Trust access control through a blockchain, which resembles our policy layer but addresses delegation and not the lifecycle of device identity {[}16{]}. For smart factories, Farhan et al.~outline a conceptual Zero Trust framework on a consortium chain {[}18{]}. Jamwal et al.~conclude that blockchain-enabled Zero Trust is still mostly put forward at survey level, and is rarely delivered as benchmarked open code {[}17{]}. A bibliometric analysis identifies blockchain with Zero Trust identity management as one of the most active clusters in the field {[}13{]}. Usama et al.~add decentralized identity, zero-knowledge proofs and Byzantine-resilient federated learning as defences against identity attacks driven by artificial intelligence (AI) {[}38{]}. Federated learning has also been studied as a means to share threat intelligence among industrial sites without exposing raw data {[}39{]}. We do not use it, but it is a plausible source of the anomaly signal in Section~4.4. Detectors for industrial protocols are another: Amer et al. model Modbus frame sequences with a non-deterministic finite automaton and report better cross-dataset generalization than sequence-based deep-learning models {[}40{]}.
+
+\subsection{Off-Chain Dependencies, Cost and Oracles}\label{off-chain-dependencies-cost-and-oracles}
+
+On-chain controls depend on off-chain facts, so the reliability of the data that reaches a contract matters. Shujaa et al.~stress that device attestation, secure boot and key custody remain off-chain dependencies of every blockchain-IoT security design {[}41{]}. Hassan et al.~survey the oracle problem, which is how to deliver trustworthy external data to a contract {[}42{]}. Our trust oracle is one instance of this problem, and Section~8 discusses its weakness of relying on a single key. Defects in smart contracts are a further risk, reviewed by Wei et al.~{[}43{]}. As for cost, gas has been studied for Ethereum smart contracts {[}44{]} and for access control in IoT {[}45{]}. There are proposed consensus choices for IoT and clinical use that are based on delegated proof-of-stake (DPoS) and practical Byzantine fault-tolerant (PBFT) protocols {[}46, 47{]} and there are gasless relaying options that can save the constrained devices from paying fees {[}48{]}. For vehicular networks, Ren et al. demonstrate that published trust values can also be correlated to pseudonyms, and they suggest the use of differential privacy to avoid this {[}49{]}.
+
+\subsection{Positioning}\label{positioning}
+
+Table 1 highlights the most relevant systems on five properties that are relevant to a plant: on-chain revocation, per-request authorization (continuous only), consequence-aware (tiered) policy, legacy (and recall) scenarios, and a released artifact. The assessments rest on the abstracts and on the parts of the full texts that we were able to read. ``n/r'' means that we found no statement, which is not the same as the property being absent. As far as we know, none of the reviewed systems reports all five.
+
+\begin{table}[htbp]
+\centering\scriptsize\setlength{\tabcolsep}{4pt}
+\caption{Comparison of representative blockchain and Zero Trust systems for (I)IoT identity, as read from each paper's abstract and available text. ``n/r'' means the property is not reported there; it does not mean the system lacks it. The ``This work'' row describes what is implemented here (the legacy proxy is described but not separately evaluated)}\label{tab:related}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.203\textwidth}>{\raggedright\arraybackslash}p{0.228\textwidth}>{\raggedright\arraybackslash}p{0.101\textwidth}>{\raggedright\arraybackslash}p{0.101\textwidth}>{\raggedright\arraybackslash}p{0.101\textwidth}>{\raggedright\arraybackslash}p{0.133\textwidth}>{\raggedright\arraybackslash}p{0.101\textwidth}}
+\toprule
+\textbf{System} & \textbf{Core mechanism} & \textbf{On-chain revocation} & \textbf{Per-request authZ} & \textbf{Tiered policy} & \textbf{Legacy / recall} & \textbf{Open artifact} \\
+\midrule
+Zhai et al.\ 2025 [11] & Blockchain + Chebyshev-map authentication (IIoT) & n/r & n/r & n/r & Lightweight devices & n/r \\
+Song et al.\ 2025 [5] & Zero Trust architecture for critical OT & n/r & n/r & n/r & n/r & n/r \\
+Zanasi et al.\ 2024 [6] & Flexible Zero Trust architecture for IIoT & No & Yes & Partial & n/r & n/r \\
+Kumar \& Sharma 2024 [21] & Blockchain + dynamic access control (Industry 4.0) & n/r & Yes & n/r & n/r & n/r \\
+Farhan et al.\ 2026 [18] & ZT on consortium chain (smart factory) & Conceptual & Conceptual & n/r & n/r & n/r \\
+Salim et al.\ 2026 [15] & ZT-BlocIoT (trust + DRL sharding) & Yes & Yes & n/r & n/r & n/r \\
+Nie et al.\ 2025 [14] & ZT + inner-product encryption (6G) & Yes & Yes & Fine-grained attributes & n/r & n/r \\
+Wang et al.\ 2026 [19] & Blockchain continuous auth.\ (medical IoT) & Yes & Yes & No & n/r & n/r \\
+Rivera-Julio et al.\ 2026 [37] & Message screening + chain-anchored batched decisions (modelled ledger) & Yes (modelled) & Yes (per message) & n/r & n/r & n/r \\
+Kumar et al.\ 2026 [34] & Private PoA identity + voter group & Yes (voter group) & n/r & No & n/r & n/r \\
+\textbf{This work} & \textbf{DID registry, tiered ZT contracts, quorum governance, hybrid enforcement} & \textbf{Yes (quorum-governed, batch)} & \textbf{Yes (every call)} & \textbf{Yes (4 tiers, gate, strict)} & \textbf{Proxy identity; batch recall; outage mode} & \textbf{Yes (Solidity + Python)} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\section{Industrial Requirements, System and Threat Model}\label{industrial-requirements-system-and-threat-model}
+
+\subsection{Requirements Specific to Industrial Settings}\label{requirements-specific-to-industrial-settings}
+
+Six requirements shape the model. They come from our own reading of OT security guidance {[}1{]} and of the identity literature above; they are not a standard.
+
+\begin{itemize}
+\item
+  \textbf{R1 Multi-party authority.} No single organization, whether operator, manufacturer or integrator, may revoke or reinstate a device on its own.
+\item
+  \textbf{R2 Consequence-aware verification.} The more a resource matters, the more evidence a request must bring before it is accepted. Reading telemetry is a different thing from rewriting a controller's program.
+\item
+  \textbf{R3 Predictable, available enforcement.} The usual decision has to be fast and cannot rely on the ledger being reachable. Consensus latency is acceptable only for rare, high-consequence actions.
+\item
+  \textbf{R4 Brownfield coexistence.} Devices that cannot hold a key or run a signature scheme still have to be representable, and that must not weaken the identities of devices that can.
+\item
+  \textbf{R5 Recall at fleet scale.} A vulnerable firmware generation must be withdrawable from thousands of devices within a bounded number of blocks.
+\item
+  \textbf{R6 Auditability.} Every decision, including those made locally for speed, must be attributable and show tampering afterwards.
+\end{itemize}
+
+\emph{\textbf{Scope:}} We cover the supervisory, engineering and maintenance plane -- historian writes, setpoint changes, program and firmware downloads, and telemetry reads. Hard real-time cyclic I/O between a controller and its field devices needs determinism at the millisecond or microsecond level, and we leave it out. Approving each message there would be inappropriate.
+
+\subsection{System Model and Assumptions}\label{system-model-and-assumptions}
+
+Each device in \(\mathcal{D}\) holds a signing key pair \(\left( sk_{i},pk_{i} \right)\) generated at commissioning. The exception is a \emph{legacy} subset, which a protocol gateway represents through a proxy identity. Zone gateways are the Policy Enforcement Points (PEPs). A trust oracle \(\mathcal{O}\) with key \(sk_{\mathcal{O}}\) attests the context signals. A provisioning service holds the registrar role, and an optional set of \(N\) voters (for example the manufacturer, the operator and an auditor) governs revocation. A consortium of \(V\) validators runs a permissioned PoA chain. We make the following assumptions:
+
+\begin{itemize}
+\item
+  \textbf{A1 (ledger integrity).} Fewer than one third of the validators are Byzantine, which is the fault bound of QBFT-style consensus. Finalized state is therefore immutable and visible to later contract calls. (A simple majority of honest validators suffices for the voter quorum below, but it is \emph{not} enough for the safety of the ledger.)
+\item
+  \textbf{A2 (cryptography).} Ed25519 and ECDSA over secp256k1 are existentially unforgeable under chosen-message attack (EUF-CMA), and SHA-256 and Keccak-256 are collision resistant.
+\item
+  \textbf{A3 (key custody).} A device key remains secret until the adversary compromises that device. Attestation, secure boot and key custody are off-chain dependencies that the ledger cannot enforce {[}41{]}.
+\item
+  \textbf{A4 (role keys).} The keys of the policy administrator and of the oracle are uncompromised, and at most \(q - 1\) voter keys are compromised.
+\item
+  \textbf{A5 (replica freshness).} A zone replica applies every finalized registry event within \(\Delta\) seconds of its finality. \(\Delta\) is an operational parameter (for example the block interval plus a polling or subscription delay) and not a guarantee of the protocol.
+\end{itemize}
+
+\subsection{Adversary Model and Security Goals}\label{adversary-model-and-security-goals}
+
+The adversary controls the network between devices and PEPs, and so can observe, replay, drop and inject messages. It may compromise a bounded set of devices and obtain their keys, may enrol devices of its own, and controls the context signals reported by any device it has compromised. It cannot break A1--A5. We also consider an \emph{insider}: one organization that holds the registrar role and tries to revoke or reinstate devices to its own advantage. Table~2 maps each threat to its mitigation and to the supporting evidence.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3409}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.4902}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1689}}@{}}
+\caption{Threat model: adversary actions, mitigations and evidence}\label{tab:t2}\\
+\toprule\noalign{}
+\textbf{Threat} & \textbf{Mitigation} & \textbf{Evidence} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\textbf{Threat} & \textbf{Mitigation} & \textbf{Evidence} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+T1 Replay & Nonce set (audited) or monotonic counter (fast path) & Prop.~3; Section~7.7 \\
+T2 Impersonation / forgery & Signature checked against on-chain key & Section~7.7 \\
+T3 Use after revocation & Status first on every call; terminal REVOKED & Props.~1, 2; Section~7.5 \\
+T4 Re-enrolment of a revoked key & Key-hash blacklist & Prop.~5 \\
+T5 Self-declared trust or tampered anomaly value & Oracle signature over \(\left( did,res,T,A,t_{valid},nonce \right)\) with an expiry time & Prop.~4 \\
+T6 Signal spoofing / mimicry & Bounded signal weights, anomaly gate, strict tiers & Prop.~7; Sections 7.2, 7.10 \\
+T7 Insider revokes or reinstates at will & Quorum governance & Prop.~6; Section~7.8 \\
+T8 Legacy device impersonated behind a gateway & Proxy identity limited to low tiers & Section~4.3 \\
+T9 Ledger or replica outage & Tier-dependent degraded mode & Section~4.8 \\
+T10 Validator collusion, oracle compromise & Out of scope (A1, A4) & Section~8 \\
+\end{longtable}
+
+The security goals are as follows. \textbf{G1}: no request is accepted from a revoked, suspended or unknown identity, immediately on the audited path and within \(\Delta\) on the fast path. \textbf{G2}: each request is accepted at most once. \textbf{G3}: a device cannot raise its own trust or lower its own anomaly value. \textbf{G4}: a compromised key cannot be reused under a new identity. \textbf{G5}: the effect of any single context signal, and the conditions under which a spoofing attacker is accepted, are stated in closed form. \textbf{G6}: fewer than \(q\) voters cannot revoke a device, and fewer than \(N - q + 1\) cannot block a revocation that \(q\) voters approve. \textbf{G7}: every decision, including those on the fast path, is covered by an anchored commitment.
+
+\section{Proposed Architecture}\label{proposed-architecture}
+
+\subsection{Overview}\label{overview}
+
+Figure~1 shows the design. The site operations zone holds the trust engine (policy decision point, PDP), the trust oracle and a local replica of the chain state. The consortium operates the three contracts. The split between PEP and PDP follows the classical Zero Trust reference model {[}2, 3{]}. Unlike that model, the consortium and not a single site holds the policy store and the identity registry, so no gateway can alter another stakeholder's view of a device.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/Figure_1}
+\caption{Architecture of the blockchain-enabled Zero Trust system for Industrial IoT identity management, organized by plant zone. Arrows: (1) signed request, (2) context to the trust engine, (3) score and anomaly signal to the oracle, (4) signed attestation on the audited path (T2--T3), (5) chain state for the fast path (T0--T1), (6) contract events to the replica.}\label{fig:arch}
+\end{figure}
+
+\subsection{Identity Lifecycle and the Registry}\label{identity-lifecycle-and-the-registry}
+
+A device derives its DID from its public key in the style of the W3C data model {[}7{]}, as \(did = \text{did:iot:}\, H(pk)\lbrack 0:32\rbrack\), using SHA-256 in the testbed and Keccak-256 in the Solidity track. At commissioning, the device submits \(pk\) (or its hash), a device class and a hash of its declared attributes (firmware version, vendor, location). The submission is signed by \(sk\), so the record shows possession of the key without revealing the attributes. The registry is a state machine (Equations~(1)--(3)):
+
+\begin{equation}
+\text{UNKNOWN}\overset{\text{register}}{\rightarrow}\text{ACTIVE}
+\end{equation}
+
+\begin{equation}
+\text{ACTIVE}\overset{\text{suspend}}{\rightarrow}\text{SUSPENDED}\overset{\text{reinstate}}{\rightarrow}\text{ACTIVE}
+\end{equation}
+
+\begin{equation}
+\text{ACTIVE or SUSPENDED}\overset{\text{revoke}}{\rightarrow}\text{REVOKED (terminal)}
+\end{equation}
+
+REVOKED is terminal, and revocation also puts the key hash on a blacklist, so the same key cannot be enrolled again under a new DID. Suspension is the reversible quarantine applied while an advisory is being assessed. Each transition emits an indexed event, which zone replicas and security monitoring consume. Authority is divided according to consequence. The registrar role may \texttt{register} and \texttt{suspend} (a reversible quarantine), whereas \texttt{revoke}, \texttt{reinstate} and batch revocation belong to a \emph{governor} role only. At deployment the administrator calls \texttt{lockGovernance(governance)}, which makes the governance contract the sole governor and removes the administrator's own governor status. After that, a single party can quarantine a device but can neither revoke it permanently nor reinstate it.
+
+\subsection{Legacy Devices Behind a Protocol Gateway}\label{legacy-devices-behind-a-protocol-gateway}
+
+Brownfield equipment frequently cannot sign requests. We represent each such device by a DID derived from the \emph{gateway's} key and the device's local address, and register it with the class \texttt{legacy}. The gateway signs on the device's behalf and supplies weaker posture evidence (in the testbed, legacy posture is drawn from a lower range than that of native devices). Two rules prevent this arrangement from lowering the security of the whole plant. First, the class check admits \texttt{legacy} identities only to low-consequence resources (tiers T0--T1 in our policy). Second, revoking the gateway key revokes every proxied identity at once. The trade-off is explicit: a compromised gateway can speak for every legacy device behind it, and this is why the class never reaches the strict tiers.
+
+\subsection{Tiered Zero Trust Policy}\label{tiered-zero-trust-policy}
+
+Every resource has a policy \(\pi = \left( \theta,m,g,s\mathcal{,C,}\tau_{\max} \right)\), made up of a minimum trust \(\theta\), a step-up margin \(m\), an anomaly hard gate \(g\), a strict flag \(s\), a set \(\mathcal{C}\) of permitted device classes and a maximum idle time \(\tau_{\max}\). Table~3 lists the four tiers used in our evaluation. The parameters are illustrative, and we tuned them by hand to our synthetic signal ranges. A real plant would derive them from its own telemetry and risk assessment.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1007}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.3310}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.0977}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.0977}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.0977}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.2752}}@{}}
+\caption{Criticality tiers used in the evaluation (HMI, human--machine interface; PLC, programmable logic controller)}\label{tab:t3}\\
+\toprule\noalign{}
+\textbf{Tier} & \textbf{Example resource} & \begin{equation}
+\theta
+\end{equation} & \begin{equation}
+m
+\end{equation} & \begin{equation}
+g
+\end{equation} & \textbf{Classes} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\textbf{Tier} & \textbf{Example resource} & \begin{equation}
+\theta
+\end{equation} & \begin{equation}
+m
+\end{equation} & \begin{equation}
+g
+\end{equation} & \textbf{Classes} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+T0 & telemetry.read & 0.50 & 0.10 & 1.00 & all, incl.~legacy \\
+T1 & historian.write & 0.55 & 0.10 & 0.60 & all but HMI \\
+T2 & plc.setpoint.write\(^{\dagger}\) & 0.70 & 0.05 & 0.30 & HMI, PLC, robot \\
+T3 & plc.firmware.update\(^{\dagger}\) & 0.78 & 0.04 & 0.20 & PLC, robot \\
+\multicolumn{6}{@{}l@{}}{%
+\(^{\dagger}\) strict: borderline scores are denied rather than stepped up.} \\
+\end{longtable}
+
+The trust score (Equation~(4)) combines four signals in \(\lbrack 0,1\rbrack\): device posture \(P\) (the attested firmware and configuration state), behavioural anomaly \(A\), network context \(N\) and historical reliability \(R\) (the mean of the last ten scores, or 0.6 for a new device),
+
+\begin{equation}
+T = w_{p}P + w_{b}(1 - A) + w_{n}N + w_{r}R,
+\end{equation}
+
+with default weights \(\left( w_{p},w_{b},w_{n},w_{r} \right) = (0.30,0.30,0.20,0.20)\). The PEP and the monitoring that the plant already runs supply the signals. Practically, \(A\) could come from process-aware anomaly detection, possibly trained across sites without sharing raw data {[}39{]}. The oracle signs \(\left( did,res,T,A,t_{valid},nonce \right)\), where \(t_{valid}\) is an expiry time. \emph{Because A is part of the signed message, a contract can enforce the gate without taking the device's own word for it, and the expiry limits how long a captured attestation of a good score stays usable.}
+
+\begin{center}
+\fbox{\begin{minipage}{0.96\linewidth}
+\small
+\textbf{Algorithm 1} \texttt{evaluateAccess(did,\ res,\ class,\ T,\ A,\ }\(t_{valid}\)\texttt{,\ nonce,\ sig)}\par\smallskip
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\item
+  \textbf{if} status(did) \(\neq\) ACTIVE \textbf{or} no policy for res \textbf{then return} DENY
+\item
+  \textbf{if} (did, nonce) already used \textbf{then return} DENY; mark it used
+\item
+  \textbf{if} class \(\mathcal{\notin C}\) \textbf{then return} DENY
+\item
+  \textbf{if} the block time exceeds \(t_{valid}\) \textbf{then return} DENY \emph{(attestation expired)}
+\item
+  \textbf{if} oracle signature over (did, res, \(T\), \(A\), \(t_{valid}\), nonce) is invalid \textbf{then return} DENY
+\item
+  \textbf{if} \(A > g\) \textbf{then return} DENY \emph{(anomaly gate)}
+\item
+  \textbf{if} \(T < \theta\) \textbf{then return} DENY
+\item
+  \textbf{if} \(T < \theta + m\) \textbf{then return} (\textbf{if} strict \textbf{then} DENY \textbf{else} STEP\_UP)
+\item
+  \textbf{return} ALLOW
+\end{enumerate}
+\end{minipage}}
+\end{center}
+
+The gate and the strict flag address a weakness of weighted scores, which Proposition 7 makes precise. The score is linear, so an attacker who spoofs posture, network and reliability can keep T high no matter how abnormal its behaviour is. For consequential resources, the anomaly signal must therefore be able to veto a request independently of the sum. The second factor is left to the plant (for example, local operator confirmation), and STEP\_UP is never returned for strict resources.
+
+\subsection{Hybrid Enforcement: Fast Path and Audited Path}\label{hybrid-enforcement-fast-path-and-audited-path}
+
+Running Algorithm 1 on the chain for every request would cap throughput at what a block can carry and tie plant operations to consensus latency. So we split enforcement by tier.
+
+\begin{itemize}
+\item
+  \textbf{Fast path (T0, T1):} The zone PEP decides locally against its replica, using the status and key taken from the registry events, a monotonic counter per device (which replaces the nonce set), the device\textquotesingle s request signature, the oracle\textquotesingle s attestation and the tier policy. Each decision adds a leaf to a log, and after every B decisions the PEP computes a Merkle root and anchors it with anchorDecisions(root, count), which only authorized PEP addresses may call. Later, an auditor can check any logged decision against the anchored root.
+\end{itemize}
+
+\begin{itemize}
+\item
+  \textbf{Audited path (T2, T3):} The chain decides the request through evaluateAccess, so the decision, its inputs and its outcome are all recorded on the ledger. These resources are written to rarely and under operator control, so the cost is acceptable. If a plant writes setpoints often, that assumption fails and the tiers have to be redrawn.
+\end{itemize}
+
+The price of the fast path is the replica lag Δ of assumption A5. A device revoked just before a request may still be accepted for T0--T1 resources until the replica catches up (Proposition 2). The audited path leaves no window after finality, but it is not instant either: the revocation first has to be included in a block. Measured from the moment a revocation is submitted, the exposure is of the same order on both paths (Section 7.10).
+
+\subsection{Firmware Recall and Quarantine}\label{firmware-recall-and-quarantine}
+
+When a firmware generation turns out to be vulnerable, the manufacturer has to be able to withdraw every affected device quickly. A recall is a governed action. A voter calls proposeBatch(batchHash, reason) with the hash of the device list. Once q voters approve, anyone may call executeBatch(proposalId, dids). That call checks the list against the approved hash, runs only once and invokes revokeBatch on the registry. revokeBatch skips unknown or already-revoked entries instead of reverting, blacklists each key and emits one event per device. While the vote is pending, a single registrar can use suspendBatch to quarantine a fleet reversibly. The block gas limit bounds the size of a batch, and Section~7.6 measures the gas per device and the number of blocks needed for fleets of \(10^{3}\)--\(5 \times 10^{4}\) devices.
+
+\subsection{Decentralized Revocation Governance}\label{decentralized-revocation-governance}
+
+A single registrar could deny service to legitimate devices, or reinstate a dangerous one. \texttt{RevocationGovernance} therefore routes every permanent or restoring action through threshold voting among \(N\) independent voters, in the spirit of the voter group of {[}34{]}. A voter calls \texttt{propose(did,\ reason)}, \texttt{proposeReinstate(did)} or \texttt{proposeBatch(batchHash,\ reason)}, and each voter casts a single \texttt{castVote(id,\ approve)}. A proposal executes as soon as approvals reach \(q = \lfloor N/2\rfloor + 1\), and it is finalized as rejected once denials exceed \(N - q\). After \texttt{lockGovernance}, the governance contract is the only governor, so no direct path exists: when time is critical, a single party can only \texttt{suspend}. Votes cannot be transferred, each voter has one, and DENY votes never count toward approval. Liveness requires that at least \(q\) voters take part, so a revocation is blocked if \(N - q + 1\) voters are unavailable or unwilling (the single-party \texttt{suspend} remains available in the meantime).
+
+\subsection{Degraded Operation During an Outage}\label{degraded-operation-during-an-outage}
+
+A PEP that loses its replica feed must choose between availability and safety. Our policy depends on the tier. Requests for T0--T1 continue against the last known state, accepting that a device revoked during the outage is not yet known. On the audited path (T2--T3), requests are denied because the decision needs the chain. The system therefore fails closed for consequential writes and stays operational for reads. Whether an operator accepts that trade-off is up to the plant; Section 7.12 quantifies it for a simple scenario.
+
+\section{Security Analysis}\label{security-analysis}
+
+The contracts are deterministic state machines, which keeps the proofs short. They show that the logic meets goals G1--G7 under A1--A5. They do not show that any particular deployment is secure.
+
+\subsection{Security Properties}\label{security-properties}
+
+\textbf{Proposition 1} (Immediate revocation on the audited path, G1). \emph{If} \texttt{revokeDevice(did)} \emph{(or} \texttt{revokeBatch} \emph{containing} \texttt{did}\emph{) is included in a finalized block, every later call to} \texttt{evaluateAccess} \emph{for} \texttt{did} \emph{returns DENY.}
+
+\emph{Proof.} By A1, the call sees finalized state in which \(status(did)\) = REVOKED. No function moves a device out of REVOKED, and step~1 of Algorithm~1 runs before all other checks and denies every status other than ACTIVE. \(▫\)
+
+\textbf{Proposition 2} (Bounded exposure on the fast path, G1). \emph{Suppose a revocation finalizes at time} \(t_{f}\) \emph{and a PEP satisfies A5. (This is an assumption about the deployment and not a guarantee of the contracts: if the replica lags by more than} \(\Delta\)\emph{, the bound fails.) A fast-path request evaluated at time} \(\tau \geq t_{f} + \Delta\) \emph{is denied. If the device submits at most} \(\rho\) \emph{accepted requests per second, then at most} \(\rho\Delta\) \emph{requests are accepted after} \(t_{f}\)\emph{.}
+
+\emph{Proof:} By A5, the replica shows status REVOKED from \(t_{f} + \Delta\) onward, and the fast path denies devices that are not ACTIVE before any other check. The requests accepted after \(t_{f}\) therefore lie in \(\left\lbrack t_{f},t_{f} + \Delta \right)\), an interval that contains at most \(\rho\Delta\) of them. \(▫\)
+
+\textbf{Proposition 3} (Replay resistance, G2). \emph{For a single PEP and any} \((did,c)\)\emph{, where} \(c\) \emph{is a nonce (audited path) or a counter value (fast path), at most one evaluation returns ALLOW or STEP\_UP.}
+
+\emph{Proof:} Audited path: the test-and-set of the used-nonce flag happens within one transaction, and transactions run one after another, so a second evaluation finds the flag set and denies at step~2. Fast path: the PEP accepts only counters above the stored maximum and then stores the new value, so a repeated or older counter is denied. In a zone with several PEPs, the identity of the PEP has to be bound into the signed message, so that a request captured at one PEP is useless at another. Our testbed uses a single PEP. \(▫\)
+
+\textbf{Proposition 4} (Attestation unforgeability, G3). \emph{A PPT adversary that does not hold} \(sk_{\mathcal{O}}\) \emph{can obtain ALLOW or STEP\_UP for a pair} \((T,A)\) \emph{that} \(\mathcal{O}\) \emph{has not attested for that request only with negligible probability.}
+
+\emph{Proof:} The score checks are reached only if the attestation has not expired and its signature over \(\left( did,res,T,A,t_{valid},nonce \right)\) verifies under \(pk_{\mathcal{O}}\). Producing a valid signature for a different \((T,A)\), or for a later \(t_{valid}\), would be an EUF-CMA forgery (A2). Because the nonce is part of the message, an attestation cannot be transferred to another request. Because of the expiry, a good score attested long ago cannot be presented after the device has degraded. Altering only \(A\), or only \(t_{valid}\), changes the signed message, as the contract tests demonstrate. \(▫\)
+
+\textbf{Proposition 5} (Key-reuse prevention, G4). \emph{Once a revocation is finalized,} \texttt{registerDevice} \emph{reverts when called with the similar key hash.}
+
+\emph{Proof:} Revocation sets \(revokedKey\left\lbrack H(pk) \right\rbrack\), and registration reverts when that flag is set. The DID is a function of H(pk), so a new identity requires a new key, which the adversary does not have unless it has compromised another device.
+
+\textbf{Proposition 6} (Governance safety and liveness, G6). \emph{Consider} \(N\) \emph{voters, a quorum} \(q\)\emph{, and locked governance. (a) A revocation, reinstatement or batch recall executes only if at least} \(q\) \emph{distinct voters approved it. (b) A set of at most} \(N - q\) \emph{voters cannot stop a proposal that the other} \(q\) \emph{voters approve. (c) A coalition of at most} \(q - 1\) \emph{voters cannot execute any of these actions. (d) No single party can revoke or reinstate a device, the administrator included, and a registrar acting alone can do no more than suspend.}
+
+\emph{Proof:} (a) \texttt{hasVoted} prevents repeat votes and \texttt{isVoter} excludes outsiders. The approval counter reaches \(q\) only when \(q\) distinct voters have approved, and \texttt{revokeDevice} is called only then. (b) Denials end a proposal only when they exceed \emph{N-q}. At most N-q dissenters cannot reach that count, so the q approvers can always finish. (c) Fewer than q approvals never trigger execution. (d) After lockGovernance, the governor set of the registry is exactly the governance contract. The functions revokeDevice, revokeBatch and reinstateDevice are the only ones that reach REVOKED or leave SUSPENDED, and the contract tests confirm that the former administrator is rejected. Liveness is conditional, because it requires at least \(q\) voters to take part. \(▫\)
+
+\textbf{Proposition 7} (Spoofing, the gate and strictness, G5). \emph{(a) If two scores} \(T,T'\) \emph{differ only in signal} \(s_{j}\)\emph{, which has weight} \(w_{j}\)\emph{, then} \(|T - T'| \leq w_{j}\)\emph{. (b) On a resource with gate} \(g\)\emph{, every ALLOW satisfies} \(A \leq g\)\emph{. (c) On a strict resource, every ALLOW satisfies} \(T \geq \theta + m\)\emph{. (d) For an attacker with} \(P = N = R = 1\)\emph{, we have} \(T = 1 - w_{b}A\)\emph{, and the attacker is accepted on a strict resource if and only if} \(A \leq min\{ g,(1 - \theta - m)/w_{b}\}\)\emph{.}
+
+\emph{Proof.} (a) We have \(T - T' = w_{j}\left( s_{j} - s_{j}' \right)\) and \(\left| s_{j} - s_{j}' \right| \leq 1\). (b) and (c) are steps 6 and 8 of Algorithm~1. (d) Substitution gives \(T = 0.3 + 0.3(1 - A) + 0.2 + 0.2 = 1 - 0.3A\), and ALLOW requires both \(A \leq g\) and \(T \geq \theta + m\). \(▫\)
+
+\emph{Corollary (what a fixed threshold cannot do).} With the default weights, a fully spoofing attacker has \(T \geq 0.70\) even at \(A = 1\). On a non-strict resource with \(\theta = 0.55\) and no gate, \emph{no} anomaly value therefore leads to such an attacker being denied. For the tiers of Table~3, the bound \((1 - \theta - m)/w_{b}\) equals \(0.83\) (T2) and \(0.60\) (T3), which is above the gates \(0.30\) and \(0.20\). It is the \emph{gate}, and not the score, that stops the attacker, and the remaining risk is the set of attackers who keep \(A \leq g\). Section~7.2 measures how that remainder behaves.
+
+\subsection{Trust Anchors: Oracle, Voters and Collusion}\label{trust-anchors-oracle-voters-and-collusion}
+
+The guarantees depend on two trusted parties that the design does not eliminate. \emph{The trust oracle} signs the context signals. If its key is stolen, an attacker can attest any posture and network context, which defeats the gate (Proposition~7(d)) but leaves revocation and replay protection intact, because the status and nonce checks do not involve the oracle. A compromised oracle therefore reduces continuous authorization to a signature check plus a status check. The remedy is a threshold-signed oracle, with t of n attesters run by different organizations and periodic key rotation recorded as a role change. We recommend this but have not implemented it. \emph{The voters} are the named members of the consortium (for example the manufacturer, the operator and an auditor). In our contracts the voter set is fixed at deployment. Admitting or removing a voter should itself require the same quorum, which we have not implemented. Governance limits what colluding voters can do: fewer than \(q\) cannot revoke any device (Proposition~6), whereas \(q\) or more can revoke any device, which amounts to a denial of service against the plant. Admission, and not cryptography, excludes Sybil voters: voters are identified organizations that join by agreement, so this defence is legal and organizational, and the chain cannot enforce it. The choice of \(N\) and \(q\) is thus a governance decision, since a larger \(N\) raises the collusion threshold and also the gas cost (317k--805k gas for \(N = 5\)--\(21\)).
+
+\subsection{Alignment with the NIST Zero Trust Tenets}\label{alignment-with-the-nist-zero-trust-tenets}
+
+Table~4 maps the seven tenets of the National Institute of Standards and Technology (NIST) SP~800-207 {[}2{]} onto the design and states where the design falls short.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.3682}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1015}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.5303}}@{}}
+\caption{Design against the seven NIST SP~800-207 tenets}\label{tab:t4}\\
+\toprule\noalign{}
+\textbf{Tenet} & \textbf{Status} & \textbf{How, and where it stops} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\textbf{Tenet} & \textbf{Status} & \textbf{How, and where it stops} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+1 All data sources and services are resources & Partial & Device-to-resource requests are covered by criticality tier; users and applications are out of scope. \\
+2 All communication is secured regardless of location & Not covered & Requests are signed and replay-protected; channel confidentiality (TLS, OPC UA security) is assumed off-chain. \\
+3 Access is granted per session & Met, stricter & Decided per request, not per session. \\
+4 Access follows dynamic policy (identity, device state, behaviour) & Met & Tiered score of behaviour, posture, network and reliability; posture and network inputs are synthetic in our experiments. \\
+5 Integrity and posture of all assets are monitored & Partial & Posture is an oracle-attested input; attestation and monitoring are off-chain dependencies (A3). \\
+6 Authentication and authorization are dynamic and enforced before access & Met & Signature, status and policy are checked before each decision; the fast path has the bounded exposure of Proposition~2. \\
+7 Information on assets, traffic and access is collected to improve posture & Partial & Decisions are logged and anchored; telemetry collection and policy learning are not evaluated. \\
+\end{longtable}
+
+\subsection{Residual Risks}\label{residual-risks}
+
+The properties say nothing about four matters: (i) compromised validators or oracle keys (A1, A4); (ii) a stolen key used by an attacker who behaves like the owner until revoked, which no continuous scheme can tell apart from the owner except through behaviour; (iii) side-channel extraction of keys; and (iv) defects in smart contracts, for which the quality-assurance literature recommends testing, verification and audit {[}43{]}. In addition, the trust oracle is a trusted data source, which is the blockchain-oracle problem in a specific form {[}42{]}, and a threshold-signed oracle would reduce it (Section~8). All properties hold under A1--A5 (Section~3.2), and the contracts themselves are not formally verified. Finally, the nonce set uses one storage slot for each accepted audited request, so a long-lived deployment needs epoch-based pruning.
+
+\section{Prototype Implementation}\label{prototype-implementation}
+
+\subsection{Three Tracks}\label{three-tracks}
+
+\textbf{Track A: Solidity on an Ethereum Virtual Machine (EVM).} The contracts \texttt{IdentityRegistry.sol}, \texttt{ZeroTrustAccess.sol} and \texttt{RevocationGovernance.sol} (Solidity 0.8.24, optimizer 200 runs) implement Section~4. They provide the status machine, Algorithm~1 with the anomaly gate and strict mode, \texttt{revokeBatch}/\texttt{suspendBatch}, root anchoring authorized for PEPs, and quorum voting. They run on the in-process Hardhat EVM together with a Mocha/Chai suite of 20 tests (Section 7.11). The suite also covers the industrial additions: the gate denies a high composite score whenever A \textgreater{} g, a tampered anomaly value invalidates the oracle signature, strict resources never step up, batch revocation skips unknown entries and blocks later access, and only authorized PEPs can anchor. This track gives real gas figures. It offers no multi-node consensus and no network latency, and the PEP, not the chain, verifies the device's request signature.
+
+\textbf{Track B: Python testbed.} It reproduces the same state machine using real Ed25519 signatures, SHA-256 and a Merkle root. The FastPathPEP in it verifies the device signature and the oracle attestation, applies the per-device counter and the tier policy, and writes decisions into Merkle-rooted batches. We use it for the scale, baseline, tier and governance experiments, run on a 2-vCPU Linux container (Python 3.13), and every seed derives from 20261004. Track B uses Ed25519 and Track A uses secp256k1 ECDSA, so their timings cannot be compared.
+
+\textbf{Track C: Four-validator QBFT network.} We deployed the contracts on Hyperledger Besu 25.7.0 with four validators (QBFT, 2 s block period, 4 s round timeout). The first deployment used one two-vCPU host, and the second used one e2-standard-2 virtual machine per validator in four Google Cloud regions (Section~7.9). The script \texttt{besu\_benchmark.js} (ethers v6) measures block interval, call latency, revocation visibility on a second validator, throughput with pre-signed transactions from ten senders, quorum voting and batch recall, and \texttt{besu\_fault.js} stops and restarts validators. The repository contains the scripts and the provisioning files.
+
+\subsection{Industrial Fleet and Signal Model}\label{industrial-fleet-and-signal-model}
+
+The synthetic fleet consists of six classes: sensor 40\%, PLC 15\%, HMI 8\%, robot 7\%, gateway 15\% and legacy 15\%. Native devices draw posture from \(\lbrack 0.75,1\rbrack\), anomaly from \(\lbrack 0,0.15\rbrack\) and network context from \(\lbrack 0.7,1\rbrack\), while legacy devices draw posture from \(\lbrack 0.55,0.75\rbrack\), anomaly from \(\lbrack 0,0.20\rbrack\) and network context from \(\lbrack 0.6,0.9\rbrack\). To imitate process upsets, by default 5\% of legitimate requests (0, 5 and 15\% in the sensitivity study) draw their anomaly from \(\lbrack 0.15,0.45\rbrack\). We use four attack populations: \emph{naive compromise} (all signals degraded), \emph{partial mimicry} (legitimate posture and network, \(A \in \lbrack 0.3,0.7\rbrack\)), \emph{stealthy mimicry} (\(A \in \lbrack 0.15,0.40\rbrack\)) and \emph{full spoof} (\(P = N = 1\), \(A \in \lbrack 0.3,0.7\rbrack\)). Each population starts from three clean prior requests. The legacy gateway of Section~4.3 is modelled through the class \texttt{legacy} and its weaker signals, and we did not implement the derivation of proxy DIDs from the gateway key, which is a design element. These distributions are our own assumptions and not field measurements. The real-data experiment of Section~7.3 replaces only the behavioural signal.
+
+\subsection{Reproducibility}\label{reproducibility}
+
+Each experiment is a command in the repository (\texttt{python\ -m\ sim.benchmark}, \texttt{sim.experiments\_extra}, \texttt{sim.experiments\_governance}, \texttt{sim.experiments\_iiot}, \texttt{sim.experiments\_prior}, \texttt{sim.experiments\_realdata}, \texttt{sim.experiments\_review}, and \texttt{hardhat\ run\ scripts/measure\_gas.js} with its governance and industrial variants). The results are written as JSON, and \texttt{paper/gen\_tables.py} regenerates every table.
+
+\section{Experimental Evaluation}\label{experimental-evaluation}
+
+\subsection{Methodology and Testbed Cost}\label{methodology-and-testbed-cost}
+
+We report latency, throughput, on-chain gas, revocation exposure (the number of requests accepted after a revocation), and per-tier acceptance of legitimate and attacking requests, quorum behaviour, recall capacity and degraded-mode behaviour. Three limits apply throughout. (i) The testbed timings are compute-bound: they leave out the network, block time and multi-node consensus. (ii) Sections 7.1--7.12 use synthetic devices, signals and attacks, so they characterize policy mechanics under stated overlaps. Section 7.3 replaces the behavioural signal with detector scores from real TON\_IoT traffic, while posture and network context remain synthetic. (iii) All runs used one two-vCPU host.
+
+\subsubsection{Latency}\label{latency}
+
+Mean authorization latency lies between 0.120 and 0.197 ms and registration latency between 0.173 and 0.286 ms, and beyond 200 devices the latency stays flat while the fleet grows eightfold. This is consistent with a constant cost per request that is dominated by one Ed25519 verification, at 3,700--6,200 decisions/s. Thirty repeats at 400 devices give \(0.133 \pm 0.013\) ms for authorization (95\% confidence interval 0.128--0.138) and \(0.184 \pm 0.019\) ms for registration. Across 20,000 sequential decisions, p50 is 0.124 ms, p95 0.188, p99 0.247 and p99.9 0.932 ms (4.3 ms maximum). The fast-path PEP verifies both the device signature and the oracle attestation and takes \(0.261 \pm 0.022\) ms, compared with \(0.134 \pm 0.020\) ms for the contract model with one signature (10 runs of 2,000 mixed T0/T2 requests), or about 3,800 decisions/s on one core. The fast path needs no transaction, gas or block; the value of that saving depends on network and consensus latency, which this test did not measure.
+
+\subsubsection{Gas}\label{gas}
+
+Table~5 lists the gas measured over 50 devices on the Hardhat EVM (deterministic, s.d.~below 10). Registration costs about 215k gas, and a full audited decision about 70k, mostly for one \texttt{ecrecover} and one new nonce slot. Denials of replays (41.8k) and of revoked devices (39.6k) exit early. The industrial additions add almost nothing, since the anomaly-gate, strict-mode and threshold outcomes all stay within 0.3\% of the base decision. Anchoring a decision-log root costs 70.8k gas the first time and 53.7k in steady state, which is 54 gas per decision at 1,000 decisions per root and about three orders of magnitude below deciding each decision on-chain. A 30M-gas block holds at most 424 audited decisions (about 212 per second at a 2 s block period) or 139 registrations. This is an upper bound and not a measured throughput (Section~7.9), and it is the reason why only T2--T3 are decided on-chain. The audited decision now also checks the expiry time of the attestation, and these figures include that check.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.6921}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.2002}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1077}}@{}}
+\caption{Measured gas per operation (Hardhat EVM, solc 0.8.24, 50 devices)}\label{tab:t5}\\
+\toprule\noalign{}
+\textbf{Operation} & \textbf{Mean gas} & \textbf{Std.} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\textbf{Operation} & \textbf{Mean gas} & \textbf{Std.} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\texttt{registerDevice} & 214,973 & 8.7 \\
+\texttt{suspendDevice} & 32,710 & 2.9 \\
+\texttt{reinstateDevice} & 32,876 & 2.9 \\
+\texttt{revokeDevice} & 58,799 & 2.9 \\
+\texttt{evaluateAccess} (ALLOW) & 70,751 & 5.7 \\
+\texttt{evaluateAccess} (STEP\_UP) & 70,793 & 6.4 \\
+\texttt{evaluateAccess} (DENY, bad oracle sig.) & 70,521 & 7.1 \\
+\texttt{evaluateAccess} (DENY, replay) & 41,809 & 5.7 \\
+\texttt{evaluateAccess} (DENY, revoked) & 39,589 & 8.0 \\
+Deploy \texttt{IdentityRegistry} & 1,424,212 & -- \\
+Deploy \texttt{ZeroTrustAccess} & 1,105,598 & -- \\
+\texttt{definePolicy} (2 classes) & 97,805 & -- \\
+\end{longtable}
+
+\subsection{Tiered Policy: Legitimate Acceptance and Attack Acceptance}\label{tiered-policy-legitimate-acceptance-and-attack-acceptance}
+
+Table~6 passes 4,000 legitimate requests (5\% with a process upset) and 4,000 requests from each attack population through the four tiers, once with the threshold alone and once with the full policy (gate and strict mode). Figure~2(a) plots the attacker acceptance. Eligibility depends on device class, so the number of legitimate requests shrinks with the tier (4,000, 3,713, 1,145, 858). A naive compromise is denied at every tier. At T0, an attacker who spoofs the signals is accepted under any policy, by design, because T0 is read-only. Where consequences are high, the gate and strict mode matter. At T2 the full-spoof attacker falls from 100\% to 0\% accepted and the stealthy attacker from 98.5\% to 60.9\%; at T3 the figures go from 52.4\% to 0\% and from 52.2\% to 13.6\%. This costs some legitimate traffic: allowance drops from 99.9\% to 97.8\% at T2 and from 96.0\% to 94.8\% at T3 (5.2\% denied outright), because upset requests exceed the gate and strict mode refuses borderline scores. In an ablation, the full score separates partial and stealthy mimicry with an area under the ROC curve (AUC) of 0.993 and 0.895; without the behavioural signal, both fall to 0.50. Posture and network are drawn from the same ranges for both populations, so removing them raises the AUC. This argues for adaptive weighting, and it does not mean that real posture is uninformative.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.3093}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.0784}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.0784}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1779}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1779}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1779}}@{}}
+\caption{Per-tier results: legitimate requests allowed and attacker requests accepted (\%), threshold alone \(\rightarrow\) full policy (\(\theta\) min.~trust, \(g\) anomaly gate)}\label{tab:t6}\\
+\toprule\noalign{}
+\textbf{Resource} & \begin{equation}
+\theta
+\end{equation} & \begin{equation}
+g
+\end{equation} & Legit. & Stealthy & Spoof \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\textbf{Resource} & \begin{equation}
+\theta
+\end{equation} & \begin{equation}
+g
+\end{equation} & Legit. & Stealthy & Spoof \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+telemetry.read (T0) & 0.50 & 1.00 & 100.0\(\rightarrow\)100.0 & 100.0\(\rightarrow\)100.0 & 100.0\(\rightarrow\)100.0 \\
+historian.write (T1) & 0.55 & 0.60 & 100.0\(\rightarrow\)100.0 & 100.0\(\rightarrow\)100.0 & 100.0\(\rightarrow\)74.7 \\
+plc.setpoint.write (T2) & 0.70 & 0.30 & 99.9\(\rightarrow\)97.8 & 98.5\(\rightarrow\)60.9 & 100.0\(\rightarrow\)0.0 \\
+plc.firmware.update (T3) & 0.78 & 0.20 & 96.0\(\rightarrow\)94.8 & 52.2\(\rightarrow\)13.6 & 52.4\(\rightarrow\)0.0 \\
+\end{longtable}
+
+\subsubsection{Gate level}\label{gate-level}
+
+Figure~2(b) sweeps the gate. With a 5\% upset rate, a gate of 0.30 blocks 40.1\% of stealthy mimicry and 100\% of full spoofing and denies 2.3\% of legitimate requests. A gate of 0.20 blocks 80.4\% of stealthy mimicry with 3.8\% denials, while a gate of 0.40 blocks none and lets 25\% of full spoofing through. With a 15\% upset rate, gates of 0.30 and 0.20 deny 7.4\% and 12.2\% of legitimate requests. The right operating point depends on how noisy legitimate behaviour is, and an attacker who keeps its anomaly below the gate is accepted, as Proposition~7(d) predicts.
+
+\subsection{Evaluation on Real Traffic: TON\_IoT}\label{evaluation-on-real-traffic-ton_iot}
+
+The synthetic study fixes the anomaly distributions by hand, so we repeat the central experiments with \(A\) produced by detectors on a public dataset. The TON\_IoT dataset offers labelled IIoT telemetry {[}50{]} and network flows {[}51{]}; {[}52{]} analyses its heterogeneity. We used four telemetry files and the network file, which holds 211,043 flows (190,474 after removing 20,569 exact duplicates) covering nine attack types plus normal traffic. The features exclude IP addresses and source ports and, for telemetry, dates and times (normal and attack records were collected on different days). We evaluate two detectors on a stratified 70/30 split over five seeds: a gradient-boosted classifier (supervised) and an Isolation Forest trained on normal records only (unsupervised). To approximate unseen attacks, we also train the classifier with one attack type left out. The attack probability is \(A \in \lbrack 0,1\rbrack\). Legitimate requests carry the score of a normal test flow, while attackers carry the score of an attack flow and spoof posture and network context to 1 (the full-spoof attacker of Section~6.2). Posture, network context and the reliability warm-up remain synthetic, and since the files share no device identifier, the assignment of a flow-derived score to a device is arbitrary. The four tiers are used unchanged.
+
+\emph{Telemetry alone is a weak signal.} Only the Weather file separates attacks usefully (supervised AUC 0.972, Isolation Forest 0.819), whereas Modbus gives 0.623 and 0.498, and Thermostat and Fridge are close to chance. Before training we strip all strings: one Fridge column carries label-specific padding that gives a perfect AUC.
+
+\emph{Network flows are a strong signal, but with a caveat. On flows the supervised classifier reaches an AUC of 0.9999, and the Isolation Forest reaches 0.916±0.004 (0.813 for DDoS up to 0.956 for password attacks). Read the near-perfect supervised value as an upper bound: random splits of a benchmark whose attacks come from a few hosts are optimistic.} With one type withheld, the AUC against normal traffic remains 0.990--1.000, but the share of that type scored above 0.5 falls to 65.4\% for ransomware and 73.7\% for man-in-the-middle, compared with 93--100\% for most of the others. Legitimate flows mostly score near zero (median 0.0003), but the tail is heavy (99th percentile 0.27, 99.9th 0.96).
+
+\emph{Policy on real scores.} Table 7 gives the attacker requests accepted, averaged over the nine attack types and for the worst type. First, the full policy costs legitimate traffic little. Allowance falls from 99.7, 99.5 and 99.0\% to 99.6, 98.8 and 98.4\% at T1, T2 and T3. Second, for attack types seen in training, the gate matters at T1 (mean acceptance 100\% → 0.7\%, worst 4.9\%). At T2 and T3 the high thresholds already reject almost all such flows (1.1\% and 0.6\% with the threshold alone). A real detector scores these flows near 1, and Proposition 7(d) then gives T ≈ 0.7 or below. This corrects the synthetic study, which made the threshold alone look like it fails on seen attacks more often than it does. Third, for held-out types the residual acceptance grows to 11.9\% (T1), 7.9\% (T2) and 6.6\% (T3) on average, and to 41.6\%, 33.9\% and 35.8\% for the worst type (ransomware). So a policy that depends on a detector inherits that detector's blind spots. Fourth, an adaptive attacker that observes the detector and sends only its best-scoring flows is far more dangerous. The lowest-scoring 10\% of the flows of a held-out type give mean acceptance of 59.4, 37.9 and 29.0\% at T1--T3, and the best 1\% give 76.5, 74.7 and 58.2\%. These worst cases assume that the attacker can query the detector. A gate of 0.30 on the real scores denies 1.0\% of legitimate flows and blocks 99.9\% of seen and 94.6\% of held-out attack flows. The detector hyper-parameters were library defaults.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.2734}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.0852}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1607}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1582}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1626}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1599}}@{}}
+\caption{Attacker requests accepted (\%) with real TON\_IoT anomaly scores: mean over nine attack types and worst single type; threshold alone (Thr.) versus full policy}\label{tab:t7}\\
+\toprule\noalign{}
+Scenario & Tier & Thr.~mean & Full mean & Thr.~worst & Full worst \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+Scenario & Tier & Thr.~mean & Full mean & Thr.~worst & Full worst \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Seen types & T1 & 100.0 & 0.7 & 100.0 & 4.9 \\
+& T2 & 1.1 & 0.4 & 7.5 & 2.3 \\
+& T3 & 0.6 & 0.3 & 3.9 & 1.5 \\
+Held-out types & T1 & 100.0 & 11.9 & 100.0 & 41.6 \\
+& T2 & 15.9 & 7.9 & 51.5 & 33.9 \\
+& T3 & 9.3 & 6.6 & 36.7 & 35.8 \\
+Held-out, best 10\% & T1 & 100.0 & 59.4 & 100.0 & 100.0 \\
+& T2 & 64.1 & 37.9 & 100.0 & 100.0 \\
+& T3 & 49.3 & 29.0 & 100.0 & 100.0 \\
+Held-out, best 1\% & T1 & 100.0 & 76.5 & 100.0 & 100.0 \\
+& T2 & 87.4 & 74.7 & 100.0 & 100.0 \\
+& T3 & 76.0 & 58.2 & 100.0 & 100.0 \\
+\end{longtable}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/Figure_2}
+\caption{Industrial extensions: (a) attacker requests accepted per criticality tier under threshold-only and full policy; (b) anomaly-gate trade-off for 5\% and 15\% legitimate process-upset rates; (c) gas to recall devices with one transaction per device versus revokeBatch.}\label{fig:ind}
+\end{figure}
+
+\subsubsection{WUSTL-IIoT-2018 (SCADA)}\label{wustl-iiot-2018-scada}
+
+To check that the gate behaviour is not specific to one collection, we repeat the experiment on WUSTL-IIoT-2018 {[}53, 54{]}. The file has 7,037,983 rows, but only 62,959 of them are distinct (99.1\% duplicates) and the label is binary, so we de-duplicate before splitting and cannot repeat the held-out-type test. The supervised classifier is almost perfect (AUC 0.99998) because the attack flows here are short, and an Isolation Forest trained on normal flows reaches \(0.909 \pm 0.006\), which is a more realistic stand-in for an unseen attack. With the supervised score, the full policy accepts at most 0.3\% of attack requests at T1--T3 and denies at most 0.2\% of legitimate ones. With the unsupervised score, it lowers attack acceptance at T2 and T3 from 100\% and 94.1\% to 8.2\% and 4.3\%, but legitimate allowance falls to 87.5\% and 82.2\%. An adaptive attacker sending its best 10\% (1\%) of flows is accepted 86.9\% (100\%) of the time at T2 and 43.0\% (100\%) at T3, against 2.1\% (16.0\%) and 0.7\% (6.3\%) with the supervised score.
+
+\subsection{A Third Dataset With Attack Types: WUSTL-IIoT-2021}\label{a-third-dataset-with-attack-types-wustl-iiot-2021}
+
+WUSTL-IIoT-2021 contains Argus flow records from an industrial Modbus testbed with four labelled attack types {[}55, 56{]}, so it supports the held-out-type test that the SCADA file could not. It has 1,194,464 rows (1,107,448 normal, denial of service (DoS) 78,305, reconnaissance 8,240, command injection 259, backdoor 212), captured on one day from two to four attacker hosts. We drop timestamps, IP addresses, the source port, \texttt{IdleTime} (an epoch timestamp that separates the types by capture time) and the IP-identification fields, keep 39 features, and remove 41,645 exact duplicates. The protocol follows Section~7.3. Table~8 summarizes the results.
+
+The supervised classifier is almost perfect on seen types (AUC 0.99999), and the Isolation Forest reaches \(0.987 \pm 0.001\) because normal Modbus polling is very regular. With one of these types shut off, the classifier labels only 0.7\% of DoS test flows as DoS (AUC against normal 0.71) and 8.1\% and 13.0\% of command injection and reconnaissance flows, yet the AUC values of both exceed 0.999. The ranking is right, but the scores lie far below any useful gate. Backdoor is found at 66.7\%. With seen types, the full policy admits 3.6--4.2\% of attack requests at T1--T3 and denies no legitimate request. With types withheld, acceptance rises to 75.4--77.8\% on average and 97.9--99.2\% for DoS, so on unseen types the supervised score contributes almost nothing and an adaptive attacker is always accepted. The unsupervised score behaves differently: the full policy admitted no attack request of any type at T1--T3, even for the best 1\% of an adaptive attacker's flows, but it denied 1.5\%, 12.1\% and 22.3\% of legitimate requests at T1, T2 and T3. A supervised detector therefore gives no protection against unseen attack types. A detector trained on normal traffic can, but only when normal traffic is as regular as in this laboratory testbed, whose machine-generated traffic and volumetric attacks make anomaly detection easier than in a plant. The rarest attack types have very few flows (74 and 63 test flows), and posture, network context and device pairing remain synthetic.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.2179}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1046}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1046}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1455}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1189}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1394}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1691}}@{}}
+\caption{WUSTL-IIoT-2021: legitimate requests allowed and attack requests accepted (\%) under the full policy, as means over four attack types; ``Thr.-only'' is the threshold-only policy on the held-out supervised scores}\label{tab:t8}\\
+\toprule\noalign{}
+ & \multicolumn{3}{l}{%
+Supervised \(A\)} & \multicolumn{2}{l}{%
+Isolation Forest \(A\)} &  \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+ & \multicolumn{3}{l}{%
+Supervised \(A\)} & \multicolumn{2}{l}{%
+Isolation Forest \(A\)} &  \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Tier & Legit & Seen & Held-out & Legit & Attack & Thr.-only\(^{a}\) \\
+T0 & 100.0 & 100.0 & 100.0 & 99.4 & 100.0 & 100.0 \\
+T1 & 100.0 & 3.6 & 77.8 & 98.5 & 0.0 & 100.0 \\
+T2 & 100.0 & 3.8 & 75.6 & 87.9 & 0.0 & 78.0 \\
+T3 & 100.0 & 4.2 & 75.4 & 77.7 & 0.0 & 77.8 \\
+\end{longtable}
+
+\subsection{Baselines: Revocation Exposure, Class Models and Weights}\label{baselines-revocation-exposure-class-models-and-weights}
+
+On a shared logical clock, we compare the per-request design with a session token (a bearer token with a time to live (TTL) of 60 or 300 s) and with PKI using a CRL refreshed every 60 or 300 s, for 60 devices at 1 request/s, with revocation times drawn from \(U(100,500)\) s. Table~9 shows that the audited design accepts no request after revocation, as Proposition~1 predicts, while the baselines accept on average 33 and 147 requests for the 60 s and 300 s windows (worst cases 59--299). Token validation is cheaper per request, and we state this openly. The fast path exchanges the zero for a bounded exposure of at most \(\rho\Delta\) requests (Proposition~2): with \(\Delta = 5\) s and one request per second, this is 5 requests.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.4309}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.2026}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.1843}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 6\tabcolsep) * \real{0.1823}}@{}}
+\caption{Revocation exposure (requests accepted after revocation; 60 devices, 1 req/s) and mean decision latency}\label{tab:t9}\\
+\toprule\noalign{}
+\textbf{Scheme} & \textbf{Mean exp.} & \textbf{Max exp.} & \textbf{Lat. (ms)} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\textbf{Scheme} & \textbf{Mean exp.} & \textbf{Max exp.} & \textbf{Lat. (ms)} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Session token (TTL 60 s) & 32.5 & 59 & 0.005 \\
+Session token (TTL 300 s) & 146.5 & 299 & 0.006 \\
+PKI + CRL (refresh 60 s) & 33.5 & 60 & 0.074 \\
+PKI + CRL (refresh 300 s) & 146.5 & 299 & 0.094 \\
+\textbf{Proposed (per-request)} & 0.0 & 0 & 0.070 \\
+\end{longtable}
+
+Three further baselines answer the objection that tokens and CRLs are weak comparators (30 runs, same revocation times). Short-lived certificates and Online Certificate Status Protocol (OCSP) stapling bound the exposure by the validity window, since a revoked device cannot renew. In our model the two have identical exposure (29.0 requests for 60 s and 140.8 for 300 s). A centralized online policy decision point that checks a revocation database on every request reaches the same zero exposure as the audited path, so exposure alone does not favour the blockchain design. The advantage lies elsewhere. The central PDP is a single operator: it alone can revoke, reinstate or quietly alter its log, and the log has no external anchor. If the PDP cannot be reached for 60 s, it has to choose between denying every request (86.7\% of legitimate requests served) and accepting requests from devices revoked in the meantime (21.0 on average, up to 60). Our fast path faces the same outage trade-off for revocations that happen while the replica is blind (Section~7.12), so the claim we can support concerns governance and auditability and not availability. The simulation models only the validity windows.
+
+\subsubsection{Architecture-class baselines}\label{architecture-class-baselines}
+
+To compare with the \emph{design choices} of earlier blockchain schemes, we added two class models. They are built from the way each family is described in the literature and run in the same simulator, and they are not re-implementations of any named system. The first is a ledger registry that is checked at login, after which a session is trusted (the authenticate-once pattern {[}19, 20{]}). With sessions of 60 s and 300 s, a revoked device is still accepted for a mean of 29.0 and 129.2 requests (maxima 60 and 300). The second is an on-chain policy with one static threshold of 0.55 for every resource. Table~10 shows that at the two critical tiers it accepts every partial-mimicry, stealthy and fully spoofed request, since a fully spoofing attacker scores at least 0.70 (Section~5), whereas the full policy accepts 0\%, 60.9\% (T2) and 13.6\% (T3) of the three attacks, at a cost of 2.2\% and 5.2\% of legitimate requests.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.3220}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.0914}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1722}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1158}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1367}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 10\tabcolsep) * \real{0.1619}}@{}}
+\caption{Static single-threshold on-chain policy (class model) versus the full policy at the two critical tiers (synthetic fleet, 4,000 requests per population)}\label{tab:t10}\\
+\toprule\noalign{}
+ &  & Legit. & \multicolumn{3}{l@{}}{%
+Attack accepted (\%)} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+ &  & Legit. & \multicolumn{3}{l@{}}{%
+Attack accepted (\%)} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\textbf{Policy} & \textbf{Tier} & denied (\%) & Partial & Stealthy & Full spoof \\
+Static threshold 0.55 & T2 & 0.0 & 100.0 & 100.0 & 100.0 \\
+Full policy (this paper) & T2 & 2.2 & 0.0 & 60.9 & 0.0 \\
+Static threshold 0.55 & T3 & 0.0 & 100.0 & 100.0 & 100.0 \\
+Full policy (this paper) & T3 & 5.2 & 0.0 & 13.6 & 0.0 \\
+\end{longtable}
+
+\subsubsection{Weight sensitivity}\label{weight-sensitivity}
+
+We chose the synthetic weights \((0.30,0.30,0.20,0.20)\) by hand, so we shifted each by \(\pm 0.10\) (rescaling the others) and drew 200 random perturbations. At T2, legitimate denial stayed between 2.2\% and 2.3\% and stealthy acceptance between 60.5\% and 60.9\%. At T3, legitimate denial ranged from 3.4\% to 11.8\% (median 5.7\%) and stealthy acceptance from 11.8\% to 14.8\%. Acceptance of partial mimicry and of full spoofing stayed at 0\% in every variant. The gate therefore holds for any reasonable weighting, but the cost in false denials at the highest tier depends on the weights, so it should be tuned for each plant.
+
+\subsection{Firmware Recall Capacity}\label{firmware-recall-capacity}
+
+Table~11 reports the gas for revoking \(k\) devices with one transaction each and with \texttt{revokeBatch}, and it shows suspendBatch for quarantine. Figure~2(c) plots the gas of the first two approaches.\texttt{} For one device the batch call is 1.7\% more expensive, but from ten devices onward it saves 36.5--40.5\%, approaching about 35k gas per device against 58.9k. In 30M-gas blocks, recalling \(10^{4}\) devices needs about 20 blocks with individual transactions and 12 with batches, and \(5 \times 10^{4}\) devices need 99 and 59 (other traffic is not modelled). Devices that are revoked in later blocks stay exposed until their block, so the devices of highest criticality should go first. A recall approved by quorum adds the voting overhead and runs through \texttt{executeBatch}: 100 devices cost 3.81M gas and 200 devices 7.30M gas in total, about 36.5k gas per device (a fleet of \(10^{4}\) still needs about 12 blocks), and a quorum reinstatement with \(N = 5\) costs 291k gas.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1545}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2103}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2383}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.1385}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 8\tabcolsep) * \real{0.2583}}@{}}
+\caption{Gas for recalling devices: one transaction per device versus \texttt{revokeBatch}, and \texttt{suspendBatch}}\label{tab:t11}\\
+\toprule\noalign{}
+Devices & One tx each & \texttt{revokeBatch} & Saving & \texttt{suspendBatch} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+Devices & One tx each & \texttt{revokeBatch} & Saving & \texttt{suspendBatch} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+1 & 58,836 & 59,859 & -1.7\% & 31,626 \\
+10 & 588,336 & 373,725 & 36.5\% & 98,907 \\
+50 & 2,941,716 & 1,768,637 & 39.9\% & 397,903 \\
+100 & 5,883,408 & 3,512,289 & 40.3\% & 771,717 \\
+200 & 11,766,864 & 6,999,533 & 40.5\% & 1,519,165 \\
+\end{longtable}
+
+\subsection{Attack Detection}\label{attack-detection}
+
+Probes with replays, forged signatures, use after revocation and unregistered DIDs were each run in 500 trials, and every one was denied (one-sided 95\% upper bound on failure 0.6\%). This validates the state-machine logic against these attacks, and it is not evidence of unconditional security.
+
+\subsection{Decentralized Revocation Governance}\label{decentralized-revocation-governance-1}
+
+Table~12 evaluates \texttt{RevocationGovernance} for \(N \in \{ 5,7,9,11,15,21\}\) with 200 trials per size. Mean quorum latency grows roughly linearly, from 0.56 ms (\(N = 5\)) to 1.91 ms (\(N = 21\)) for a cooperative group, and from 0.93 to 3.67 ms under the maximal tolerated dissent (\(N - q\) DENY voters). In all 1,200 trials, the dissenting minority never prevented approval, and in 1,200 attempts at forced revocation with only \(q - 1\) approvals no revocation executed, which is consistent with Proposition~6. On the EVM, a proposal costs 76k gas, each vote 78k and the final vote 103k, so a quorum revocation costs between 317k (\(N = 5\)) and 805k gas (\(N = 21\)): the cost of governance grows with \(q\) and not with the fleet. Kumar et al.~report 3--4 s for registration and under 5 s for revocation on a live PoA chain {[}34{]}, but our figures measure compute only and cannot be compared like for like. In a deployment, each vote is a transaction, so a revocation takes about \(q\) block confirmations when the votes are sequential, or one to two blocks when they are parallel.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.0818}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.0818}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1377}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1605}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1660}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1845}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 12\tabcolsep) * \real{0.1878}}@{}}
+\caption{Governance: mean testbed latency (ms) cooperative and under maximal dissent; \% trials where maximal dissent still reached quorum (Appr.); \% where a \(q - 1\) coalition executed a revocation (Forced); EVM gas for one quorum revocation}\label{tab:t12}\\
+\toprule\noalign{}
+\begin{equation}
+N
+\end{equation} & \begin{equation}
+q
+\end{equation} & Coop. & Dissent & Appr.\% & Forced\% & Total gas \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+\begin{equation}
+N
+\end{equation} & \begin{equation}
+q
+\end{equation} & Coop. & Dissent & Appr.\% & Forced\% & Total gas \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+5 & 3 & 0.562 & 0.926 & 100 & 0 & 317,162 \\
+7 & 4 & 0.667 & 1.166 & 100 & 0 & 378,152 \\
+9 & 5 & 0.803 & 1.440 & 100 & 0 & 439,142 \\
+11 & 6 & 0.946 & 1.729 & 100 & 0 & 500,120 \\
+15 & 8 & 1.299 & 2.438 & 100 & 0 & 622,112 \\
+21 & 11 & 1.909 & 3.665 & 100 & 0 & 804,950 \\
+\end{longtable}
+
+\subsection{End-to-End Evaluation on a Four-Validator QBFT Network}\label{end-to-end-evaluation-on-a-four-validator-qbft-network}
+
+To go beyond in-process execution, we deployed the three contracts on a private Hyperledger Besu 25.7.0 network of four QBFT validators (2 s block period, 4 s round-change timeout) and drove it through JSON-RPC with signed transactions. The first run placed all validators and the load generator in one two-vCPU container, and the second ran on Google Cloud with one validator on each e2-standard-2 virtual machine in europe-west3, us-east4, asia-southeast1 and southamerica-east1. We injected no artificial delay and did not record round-trip times, so the delay is whatever the provider's network gave on the day of the run (2026-10-12). Table~13 sets the two runs side by side, and both are single runs of the same script. The Google Cloud run is the more demanding test, because the four validators sat on four continents (Frankfurt, northern Virginia, Singapore and São Paulo) and every block proposal and vote crossed intercontinental links.
+
+\emph{Finality and replica lag.} In both deployments, each state-changing call needs about one block period from submission to receipt (1.98--2.00 s on average, p95 about 2.2 s), because QBFT finalizes a transaction in the block that includes it. A revocation became visible on a second validator after 1.87 s on one host and 1.76 s across regions, and 30 of 30 audited decisions issued afterwards returned DENY. On one host, the replica was up to date before the receipt poll returned (\(- 117 \pm 75\) ms), whereas across regions it trailed the receipt by \(+ 212 \pm 145\) ms (p95 362 ms, maximum 495 ms). On this network, the block period plus 0.2--0.5 s therefore dominates the exposure bound \(\rho\Delta\) of Proposition~2. A plant link over a public network or a satellite path would give a larger \(\Delta\), which has to be measured where it is deployed.
+
+\emph{Throughput.} All pre-signed audited decisions from ten accounts were mined at 100, 300 and 600 offered. Sustained throughput was 11--18 tx/s on one host (mean latency 31.6 s at 600 offered) and 30.8, 34.4 and 50.1 tx/s across regions (8.6 s). Throughput was still rising with load across regions, so that figure is a lower bound, and both figures lie well below the gas-based ceiling of 212 decisions per second.
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.6298}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1799}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.1903}}@{}}
+\caption{The same benchmark on one host and with one validator in each of four Google Cloud regions (mean \(\pm\) sd; single runs)}\label{tab:t13}\\
+\toprule\noalign{}
+Measurement & One host & Four regions \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+Measurement & One host & Four regions \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+Block interval (s) & 2 \(\pm\) 0 & 2 \(\pm\) 0 \\
+\texttt{register}, submit\(\rightarrow\)receipt (ms) & 1977 \(\pm\) 139 & 1980 \(\pm\) 162 \\
+\texttt{evaluateAccess}, submit\(\rightarrow\)receipt (ms) & 1997 \(\pm\) 125 & 1997 \(\pm\) 134 \\
+\texttt{anchorDecisions}, submit\(\rightarrow\)receipt (ms) & 1993 \(\pm\) 127 & 1993 \(\pm\) 130 \\
+Revocation, submit\(\rightarrow\)receipt (ms) & 1985 \(\pm\) 121 & 1552 \(\pm\) 169 \\
+Revocation, submit\(\rightarrow\)visible on replica (ms) & 1868 \(\pm\) 85 & 1764 \(\pm\) 211 \\
+Replica minus receipt (ms) & -117 \(\pm\) 75 & 212 \(\pm\) 145 \\
+Quorum revocation \(N = 5,q = 3\), sequential (s) & 8.07 \(\pm\) 0.24 & 8.17 \(\pm\) 0.14 \\
+Quorum revocation \(N = 5,q = 3\), parallel (s) & 4.03 \(\pm\) 0.12 & 4.33 \(\pm\) 0.13 \\
+\texttt{revokeBatch}, 50 devices, receipt (s) & 2.95 & 2.41 \\
+\texttt{revokeBatch}, 200 devices, receipt (s) & 6.13 & 2.99 \\
+Throughput, 100 offered (tx/s) & 17.8 & 30.8 \\
+Throughput, 300 offered (tx/s) & 16.0 & 34.4 \\
+Throughput, 600 offered (tx/s) & 11.3 & 50.1 \\
+Mean latency at 600 offered (s) & 31.6 & 8.6 \\
+\end{longtable}
+
+\emph{Governance and recall.} A three-of-five revocation took 8.07 s (one host) and 8.17 s (regions) with sequential votes, and 4.03 s and 4.33 s with parallel votes, which is about four and two blocks. Revoking 50 and 200 devices in one transaction (1.77M and 7.00M gas) was confirmed after 2.95 and 6.13 s on one host and 2.41 and 2.99 s across regions, whereas registering 200 devices one at a time took 399 s.
+
+\emph{Fault tolerance.} With four validators, QBFT tolerates one fault. With one validator stopped, registration averaged 2.83 s on one host and \(3.43 \pm 2.17\) s across regions, against 1.97 s at baseline, because the rounds in which the stopped validator was the proposer had to time out. With two stopped, no block was produced, and a pending transaction was mined 78 s (one host) and 75 s (regions) after the restart. During a halt, the fast path keeps deciding on its last replicated state, and the outage policy of Section~4.8 governs what is allowed.
+
+\subsection{Ablation, Exposure from the Decision Time, and Calibrated Gates}\label{ablation-exposure-from-the-decision-time-and-calibrated-gates}
+
+The three experiments below (\texttt{sim/experiments\_review.py}) address questions that the earlier results left open. All of them use the same populations, seeds and tiers as above unless stated otherwise.
+
+\subsubsection{Which component does the work?}\label{which-component-does-the-work}
+
+We compare the full policy with its individual parts on the synthetic fleet, using 4,000 requests per population drawn separately from Section 7.2, so the figures differ slightly. Each alternative is tuned to let through the same share of legitimate requests as the full policy, so the attack columns can be compared directly. Table~14 gives the result. The gate does the work: at T2 and T3 the threshold alone admits 100\% and 53\% of full spoofing, and adding the gate brings both to 0\%. Once the gate is there, strict mode adds nothing. Alone, it only removes the STEP\_UP outcome (at T3 the threshold alone returns ALLOW or STEP\_UP for 85.5\% of full spoofing, against 53.0\% ALLOW). Raising the threshold until the legitimate cost matches that of the gate does not help against full spoofing (58.1\% and 49.0\% are still accepted), as Proposition~7 predicts. A non-linear score, the minimum of \(P\), \(1 - A\), \(N\) and \(R\), achieves the same effect without a separate gate (0\% of full spoofing at T2 and T3) and does better than the gate at T1 (38.0\% against 75.3\%). The evidence supports the principle that the anomaly signal must be able to veto independently of a linear sum, not that a hard gate is the best way to do so. No variant stops stealthy mimicry, which keeps \(A\) low (18.8--61.1\% are still accepted at T2--T3). Table 14 comes from one seed, so we repeated the ablation over 30 independent seeds (mean ± sd). The conclusions do not change. The gate and the minimum-of-signals score accept 0.0 ± 0.0\% of full spoofing at T2 and T3, whereas the threshold alone accepts 100.0 ± 0.0\% and 52.2 ± 1.9\%, and the raised threshold 62.2 ± 3.6\% and 47.3 ± 2.2\%. The gate accepts stealthy mimicry at 60.4 ± 1.5\% (T2) and 17.5 ± 1.3\% (T3).
+
+\begin{longtable}[]{@{}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 16\tabcolsep) * \real{0.2387}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 16\tabcolsep) * \real{0.0876}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 16\tabcolsep) * \real{0.0940}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 16\tabcolsep) * \real{0.1109}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 16\tabcolsep) * \real{0.0882}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 16\tabcolsep) * \real{0.0876}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 16\tabcolsep) * \real{0.0940}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 16\tabcolsep) * \real{0.1109}}
+  >{\raggedright\arraybackslash}p{(\columnwidth - 16\tabcolsep) * \real{0.0882}}@{}}
+\caption{Ablation at matched legitimate allowance: attack requests accepted (\%), ALLOW only (4,000 requests per population, one seed). Full = gate and strict mode}\label{tab:t14}\\
+\toprule\noalign{}
+ & \multicolumn{4}{l}{%
+T2 plc.setpoint.write} & \multicolumn{4}{l@{}}{%
+T3 plc.firmware.update} \\
+\midrule\noalign{}
+\endfirsthead
+\toprule\noalign{}
+ & \multicolumn{4}{l}{%
+T2 plc.setpoint.write} & \multicolumn{4}{l@{}}{%
+T3 plc.firmware.update} \\
+\midrule\noalign{}
+\endhead
+\bottomrule\noalign{}
+\endlastfoot
+\textbf{Policy} & Legit. & Partial & Stealthy & Spoof & Legit. & Partial & Stealthy & Spoof \\
+Threshold only & 99.8 & 53.6 & 98.0 & 100.0 & 95.2 & 7.7 & 53.2 & 53.0 \\
+Strict only & 99.8 & 53.6 & 98.0 & 100.0 & 95.2 & 7.7 & 53.2 & 53.0 \\
+Gate only & 97.2 & 0.0 & 61.1 & 0.0 & 93.6 & 0.0 & 18.8 & 0.0 \\
+Full (gate + strict) & 97.2 & 0.0 & 61.1 & 0.0 & 93.6 & 0.0 & 18.8 & 0.0 \\
+Raised threshold & 97.2 & 9.9 & 57.5 & 58.1 & 93.6 & 6.2 & 47.9 & 49.0 \\
+Min-of-signals score & 97.2 & 0.0 & 60.7 & 0.0 & 93.6 & 0.0 & 54.6 & 0.0 \\
+\end{longtable}
+
+\subsubsection{Exposure counted from the decision time}\label{exposure-counted-from-the-decision-time}
+
+The baselines in Table~9 count exposure from the moment the revocation is decided, whereas the on-chain figure of zero counts from finalization, so the two are not like for like. We therefore redraw the revocation delay from the measured Besu distributions (submission to receipt for the audited path, and submission to visibility on another validator for the fast path, 30 samples each). We then count the requests that a device sends at 1 per second after the revocation transaction was \emph{submitted}. Across four regions, the audited path accepts 1.5 requests on average (at most 2) and the fast path 1.8 (at most 3), and on one host the figures are 2.0 and 1.9 (at most 3 each). In practice the audited and fast paths cannot be distinguished, and both are far below the 33 and 147 of the token and CRL baselines (which include no block period at all), although the sample is 30 delays from one run per deployment.
+
+\subsubsection{Gates calibrated on legitimate traffic, and a host-grouped split}\label{gates-calibrated-on-legitimate-traffic-and-a-host-grouped-split}
+
+The hand-set gates of Table~3 were tuned on synthetic ranges. On TON\_IoT, we now split the network flows by source host (35 hosts for training and 16 for testing, five splits), so that no host appears on both sides. We set one gate at the 99th percentile of half of the legitimate scores and evaluate it on the other half. The supervised detector remains strong (AUC 0.999), and the calibrated gate admits 0.4--0.5\% of attack requests while 99.7\% or more of legitimate requests are allowed at T1--T3. The Isolation Forest is weaker under this split (AUC 0.874). Its calibrated gate (0.69) lets 91.8, 91.5 and 65.0\% of attack requests through at T1--T3, against 76.9, 40.5 and 34.7\% for the hand-set gates, which cost 2.0, 14.1 and 19.5\% of legitimate requests. On WUSTL-IIoT-2018 with an Isolation Forest trained on normal flows, the hand-set gates admit 100, 9.4 and 4.2\% of attacks and deny 3.6, 13.8 and 18.5\% of legitimate requests. The calibrated gate (0.97) admits 100, 100 and 94.5\% with 1.7, 7.0 and 15.2\% denied. On the original stratified TON\_IoT split with the supervised detector, the calibrated gate (0.27) admits 0.3\% of seen-type attacks and 7.4\% of held-out types on average, and up to 34.6\% for the worst type. A gate set from legitimate data alone therefore cannot be assumed to protect: where attack scores overlap the legitimate tail, the gate must be tuned with attack-like data or accepted as weak.
+
+\subsection{Static Analysis and Randomized Invariant Tests}\label{static-analysis-and-randomized-invariant-tests}
+
+Slither (102 detectors) reported 11 findings on the three contracts: one medium (a strict equality on \texttt{registeredAt==0}, which is the intended existence test), four low, one informational finding for each signature-recovery routine, and four optimization hints. It reported no reentrancy, access-control or arithmetic finding. While reading the code, we found one genuine gap: with a zero oracle address or a zero registered signer, an invalid signature (for which \texttt{ecrecover} returns the zero address) would pass. We added a zero-oracle check in the constructor and rejected a zero recovered address at registration (+62 gas for \texttt{registerDevice}). Three new tests complement the 13 unit tests, including a randomized state-machine test (300 steps, three seeds, six devices) against an independent model, and four further tests cover governor-only revocation, suspend-only single-party action, quorum recall and expired attestations. All 20 pass. The Slither run predates the hardening described in Section~4.7 and has not been repeated. This is bounded random testing and not a proof or an audit, and the contracts are not formally verified.
+
+\subsection{Degraded Operation During an Outage}\label{degraded-operation-during-an-outage-1}
+
+We applied the policy of Section~4.8 to 400 devices at one request per second, a quarter of them T2 clients, with 10\% of the devices revoked at random times during an outage that starts at \(t = 200\) s of 600 s. A fully fail-closed PEP stops serving everyone, so availability falls to 89.9\% for a 60 s outage and to 50.4\% for 300 s. The degraded policy keeps T0--T1 running (99.4\% and 97.0\%) but denies every T2 request, and it accepts requests from devices that were revoked while it was blind (962 for 60 s and 4,398 for 300 s). The scenario only illustrates the trade-off and does not measure it.
+
+\section{Discussion}\label{discussion}
+
+\subsection{What the Design Buys and What It Costs}\label{what-the-design-buys-and-what-it-costs}
+
+Compared with tokens and CRLs, the main gain is that the window of implicit trust closes. On the audited path, a revoked device loses access at the next call, and on the fast path it does so within the replica lag, a bound that the operator can set and measure (Propositions~1 and~2; the baselines accept 33--147 requests, against none or \(\rho\Delta\) here). Quorum governance removes the single registrar as an insider (T7), at a gas cost that grows with the size of the voter group, not the fleet. The tiered policy spends verification effort where a wrong decision does harm. At T2--T3 the anomaly gate cuts the acceptance of a fully spoofing attacker from about 100\% to 0\%, and from about half to zero. The cost is a few percent of legitimate requests, which are denied when the process is upset. Schemes that authenticate once and then trust the session {[}19{]} leave that window open; this design trusts nothing by default. Compared with conceptual smart-factory designs {[}18{]}, its policy is an executable contract with a measured cost.
+
+The costs are concrete too. The fast path doubles the compute per request, since it checks two signatures. Block gas bounds the audited path (about 424 decisions per 30M-gas block; we measured 11--18 per second on a single host and 31--50 per second with validators in four regions). Recalling a very large fleet takes tens of blocks, and the design as a whole adds a consortium chain, a replica and an oracle that someone has to run. For a plant with one owner and a good internal PKI, it is probably not worth it. The case rests on multi-party plants, where revocation authority and audit trails have to be shared.
+
+\subsection{Deployment Guidance}\label{deployment-guidance}
+
+\emph{Tier assignment.} Tiers should follow consequence, not protocol. Any action whose misuse could damage equipment or product, or change safety-relevant logic, belongs on the audited, strict path; high-rate reads belong on the fast path. \emph{Gate calibration.} The anomaly gate should be set from the plant's own distribution of legitimate deviations, which includes start-up and batch changes (Section~7.2). \emph{Replica lag.} \(\Delta\) should be measured, monitored and alarmed, because Proposition~2 holds only as far as A5 does. \emph{Recall rehearsal.} A batch revocation should be rehearsed with quarantine (\texttt{suspendBatch}) first, since REVOKED is terminal and undoing a mistaken revocation requires re-enrolment with a new key. \emph{Privacy and retention.} The ledger should hold identifiers, public keys, status, hashes and trust scores, and no personal data. Entries are immutable, so anything covered by erasure rules should stay off-chain and be referenced by hash. Status changes and request timing still reveal a plant's inventory and recall activity to every consortium member, so the chain should be permissioned and read access limited to members. \emph{Keys and clocks.} Device keys belong in a secure element or TPM (A3), and checking attestation freshness needs loosely synchronized clocks in the zone (NTP or PTP) with a stated tolerance. \emph{Gas economics.} Gas can be priced at zero on a private PoA network, so the gas figures show capacity and relative cost, not money. Gasless relaying can hide fees from constrained devices {[}48{]}.
+
+\subsection{Threats to Validity and Limitations}\label{threats-to-validity-and-limitations}
+
+\emph{Internal validity.} In the main experiments, we chose the devices, signals and attacks ourselves and they are synthetic, and the anomaly ranges of legitimate and attacking requests overlap by construction. In the real-data studies, only the anomaly signal is real. Posture, network context and reliability are synthetic, the assignment of a flow score to a device is arbitrary, and the held-out-type test approximates a real zero-day setting without being one. None of this is a plant measurement. \emph{External validity.} The simulations ran in one two-vCPU container, and we took no measurements on a microcontroller or with industrial protocols. The multi-node results come from one single-host run and one four-region run, on one provider on one day, without injected delay or partitions; the fault tests used a single pending transaction and small samples. The replica lag of about 0.2 s, the throughput lower bound of 50 tx/s and the failure behaviour need to be measured again on the intended deployment. \emph{Construct and conclusion validity.} Simulated exposure is counted on a logical clock, so it ignores propagation and finality time. Intervals come from 10--30 runs, and the 500-trial attack tests have a rule-of-three bound of 0.6\%. The contracts do not enforce the replica-lag assumption A5. A deployment could compare the last block applied by a replica with the chain head and send requests to the audited path when the gap exceeds Δ; we did not implement or evaluate this.
+
+\emph{Comparison.} We did not re-implement any earlier blockchain-IoT or Zero Trust scheme, so the comparison in Table~1 is qualitative, and the quantitative baselines (token, CRL, OCSP, central decision point, authenticate-once session, static-threshold policy) are class models of our own. We also did not measure signing and verification on a constrained device.
+
+\emph{Trust assumptions.} Trust scores appear in transaction data and are visible to consortium members, and we have not implemented differential-privacy protection of exposed scores {[}49{]}.
+
+\emph{Detection.} A gate that depends on a detector inherits the detector's blind spots for unseen attacks, and it is exposed to an adaptive attacker who can steer its own score. Adversarially robust detection, rate limiting of low-score probing and the joint use of several detectors are natural defences, but we did not evaluate them. Adversarial-AI mimicry is richer than our populations {[}38{]}, and we assume the producers of the signals (attestation, process-aware anomaly detection, and possibly cross-site learning {[}39{]}). Learning the hand-tuned policy parameters from plant data {[}15{]} remains open, as does a field study that joins per-device telemetry to the traffic of the same device.
+
+\emph{Contracts.} The contracts are research code. They have not been audited or formally verified.
+
+\section{Conclusion}\label{conclusion}
+
+An identity system for a plant must offer three things: revocation authority that the participating organizations share, verification that grows with the consequence of a request, and an enforcement path that does not wait for consensus. We built such a system on three smart contracts for identity, tiered policy and quorum-governed revocation. Routine requests are decided locally against replicated state, with their decision logs anchored as Merkle roots. Costly requests are decided on-chain, using an anomaly gate and a strict mode, and batch revocation handles firmware recalls. We proved immediate revocation on the audited path, a \(\rho\Delta\) bound on exposure on the fast path (conditional on the replica-lag assumption), replay resistance, attestation unforgeability with an expiry time, key-reuse prevention, and governance safety (liveness needs \(q\) participating voters). We also stated the conditions under which a spoofing attacker passes the gate.
+
+The measurements support the design, but only within limits. In simulation, every request on the audited path was denied once the revocation was final. Counted from the submission of the revocation, both paths accepted about two requests at one request per second, whereas the token and CRL baselines accepted 33--147 on average. At the two most critical tiers, the gate reduced the acceptance of full spoofing to 0\% and that of stealthy mimicry to 18.8--61.1\%, at the price of denying 2.2--5.2\% of legitimate requests. The ablation shows that the gate, or an equivalent non-linear veto, produces this effect, and that strict mode adds nothing once a gate exists. Batch revocation saved about 40\% of gas, and a quorum revocation cost 317k--805k gas for 5--21 voters. When the behavioural signal came from real traffic, the gate was only as good as the detector behind it. A supervised detector accepted 75--78\% of the attack requests of withheld types at the upper tiers of one dataset. A detector trained on normal traffic blocked those requests but denied 12--22\% of legitimate requests at the two critical tiers, and gates calibrated on legitimate traffic alone let 65--100\% of attacks through for such a detector. An adaptive attacker that sent only its best-scoring flows was accepted 29--77\% of the time on TON\_IoT, and an attacker that stays within normal variation is accepted at every tier. A centralized online decision point also reaches the zero exposure of the audited path, so the argument for this design depends on shared revocation authority and an externally anchored audit trail, and not on exposure alone.
+
+On a Besu QBFT network with four validators, audited calls were final in about one 2 s block. A revocation became visible on a second validator after about 1.9 s on one host and 1.8 s across four Google Cloud regions. In the cloud run it reached a remote validator about 0.2 s after the submitting node received it, and all 30 later audited requests were denied. A three-of-five quorum revocation took 4--8 s. Sustained throughput was 11--18 decisions per second on one two-vCPU host and at least 31--50 across regions. When two of the four validators were stopped, the chain halted safely, as intended. These are single runs on the contract version that preceded the governance hardening. We recorded no round-trip times, we did not determine the throughput limit, and the virtual machines have been deleted, so the runs cannot be repeated.
+
+The architecture depends on an external detector and a trust oracle, which it neither supplies nor secures. We see this as the next step, together with threshold-signed oracles, key rotation and changes to the voter set (none implemented), and with privacy protection for exposed scores.
+
+\section*{CRediT authorship contribution statement}\label{credit-authorship-contribution-statement}
+
+\textbf{Syed Irfan Raza Naqvi:} Conceptualization, Methodology, Software, Validation, Formal analysis, Investigation, Data curation, Writing -- original draft, Visualization. \textbf{Muhammad Umar Aftab:} Supervision, Conceptualization, Writing -- review \& editing. \textbf{Ahmad Mohsin:} Supervision, Writing -- review \& editing. \textbf{Rana Asif Rehman:} Writing -- review \& editing. \textbf{Sayed Qaiser Ali Shah:} Writing -- review \& editing.
+
+\section*{Declaration of competing interest}\label{declaration-of-competing-interest}
+
+The authors declare that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
+
+\section*{Funding}\label{funding}
+
+The authors received no funding for this work. It did not receive any specific grant from funding agencies in the public, commercial, or not-for-profit sectors.
+
+\section*{Data availability}\label{data-availability}
+
+The contracts, simulation and experiment scripts, and all result files are openly available at \href{https://github.com/irfanrazanaqvi/BCZT_IDM_IoT_experments_code}{github.com/irfanrazanaqvi/BCZT\_IDM\_IoT\_experments\_code}. The TON\_IoT and WUSTL-IIoT datasets are third-party resources and must be obtained from their owners under their licences.
+
+\section*{Declaration of generative AI and AI-assisted technologies in the manuscript preparation process}\label{declaration-of-generative-ai-and-ai-assisted-technologies-in-the-manuscript-preparation-process}
+
+During the preparation of this work the authors used Claude (Anthropic) to assist with drafting and editing text, generating and debugging experiment and figure code, and organizing the reference list. After using this tool, the authors reviewed and edited the content as needed and take full responsibility for the content of the publication.
+
+
+\section*{References}
+\begin{thebibliography}{99}
+\bibitem{ref1}
+K. Stouffer \emph{et al.}, ``Guide to Operational Technology (OT) Security,'' NIST Special Publication 800-82 Rev.~3, National Institute of Standards and Technology, Sep. 2023. \href{https://doi.org/10.6028/NIST.SP.800-82r3}{doi:\texttt{10.6028/NIST.SP.800-82r3}}
+
+\bibitem{ref2}
+S. Rose, O. Borchert, S. Mitchell, and S. Connelly, ``Zero Trust Architecture,'' NIST Special Publication 800-207, National Institute of Standards and Technology, 2020. \href{https://doi.org/10.6028/NIST.SP.800-207}{doi:\texttt{10.6028/NIST.SP.800-207}}
+
+\bibitem{ref3}
+E. B. Fernandez and A. Brazhuk, ``A critical analysis of zero trust architecture (ZTA),'' \emph{Computer Standards \& Interfaces}, vol. 89, Art. no. 103832, 2024. \href{https://doi.org/10.1016/j.csi.2024.103832}{doi:\texttt{10.1016/j.csi.2024.103832}}
+
+\bibitem{ref4}
+P. Phiayura and S. Teerakanok, ``A comprehensive framework for migrating to zero trust architecture,'' \emph{IEEE Access}, vol. 11, pp. 19487--19511, 2023. \href{https://doi.org/10.1109/ACCESS.2023.3248622}{doi:\texttt{10.1109/ACCESS.2023.3248622}}
+
+\bibitem{ref5}
+M. W. Song, T. Nguyen, and C. Irvine, ``A zero trust architecture for critical operational technology systems,'' in \emph{Proc. 58th Hawaii Int. Conf. Syst. Sci. (HICSS)}, 2025. \href{https://doi.org/10.24251/HICSS.2025.849}{doi:\texttt{10.24251/HICSS.2025.849}}
+
+\bibitem{ref6}
+C. Zanasi, S. Russo, and M. Colajanni, ``Flexible zero trust architecture for the cybersecurity of industrial IoT infrastructures,'' \emph{Ad Hoc Networks}, vol. 156, Art. no. 103414, 2024. \href{https://doi.org/10.1016/j.adhoc.2024.103414}{doi:\texttt{10.1016/j.adhoc.2024.103414}}
+
+\bibitem{ref7}
+M. Sporny \emph{et al.}, ``Decentralized Identifiers (DIDs) v1.0,'' W3C Recommendation, Jul. 2022. \href{https://www.w3.org/TR/did-core/}{w3.org/TR/did-core}
+
+\bibitem{ref8}
+S. M. Hosseini, J. Ferreira, and P. C. Bartolomeu, ``Blockchain-based decentralized identification in IoT: an overview of existing frameworks and their limitations,'' \emph{Electronics}, vol. 12, no. 6, p. 1283, 2023. \href{https://doi.org/10.3390/electronics12061283}{doi:\texttt{10.3390/electronics12061283}}
+
+\bibitem{ref9}
+A. D. Aguru and S. B. Erukala, ``A blockchain-based self-sovereign identity management framework for Internet of Things,'' in \emph{Recent Trends in Intelligent Systems and Next Generation Wireless Communication (IIWCS 2024)}, Lecture Notes in Networks and Systems, vol. 1329. Singapore: Springer, 2025, pp. 299--309. \href{https://doi.org/10.1007/978-981-96-4741-5_26}{doi:\texttt{10.1007/978-981-96-4741-5\_26}}
+
+\bibitem{ref10}
+G. Folino, A. Forestiero, and G. Papuzzo, ``Self-sovereign identification of IoT devices by using physically unclonable functions and blockchain,'' in \emph{Numerical Computations: Theory and Algorithms (NUMTA 2023)}, Lecture Notes in Computer Science, vol. 14478. Cham: Springer, 2025. \href{https://doi.org/10.1007/978-3-031-81247-7_26}{doi:\texttt{10.1007/978-3-031-81247-7\_26}}
+
+\bibitem{ref11}
+Z. Zhai \emph{et al.}, ``A lightweight authentication method for Industrial Internet of Things based on blockchain and Chebyshev chaotic maps,'' \emph{Future Internet}, vol. 17, no. 8, Art. no. 338, 2025. \href{https://doi.org/10.3390/fi17080338}{doi:\texttt{10.3390/fi17080338}}
+
+\bibitem{ref12}
+M. Essaid and H. Ju, ``Blockchain solutions for enhancing security and privacy in Industrial IoT,'' \emph{Applied Sciences}, vol. 15, no. 12, Art. no. 6835, 2025. \href{https://doi.org/10.3390/app15126835}{doi:\texttt{10.3390/app15126835}}
+
+\bibitem{ref13}
+C. Liu, R. Tan, Y. Wu, Y. Feng, Z. Jin, F. Zhang, Y. Liu, and Q. Liu, ``Dissecting zero trust: research landscape and its implementation in IoT,'' \emph{Cybersecurity}, vol. 7, no. 1, Art. no. 20, 2024. \href{https://doi.org/10.1186/s42400-024-00212-0}{doi:\texttt{10.1186/s42400-024-00212-0}}
+
+\bibitem{ref14}
+S. Nie, J. Ren, R. Wu, P. Han, Z. Han, and W. Wan, ``Zero-trust access control mechanism based on blockchain and inner-product encryption in the Internet of Things in a 6G environment,'' \emph{Sensors}, vol. 25, no. 2, p. 550, 2025. \href{https://doi.org/10.3390/s25020550}{doi:\texttt{10.3390/s25020550}}
+
+\bibitem{ref15}
+M. M. Salim, M. Kim, S. K. Singh, and J. H. Park, ``Zero-trust blockchain-enabled framework for scalable and secure IoT networks (ZT-BlocIoT),'' \emph{Future Generation Computer Systems}, vol. 175, Art. no. 108093, 2026. \href{https://doi.org/10.1016/j.future.2025.108093}{doi:\texttt{10.1016/j.future.2025.108093}}
+
+\bibitem{ref16}
+R. Mukta, S. Pal, K. Chowdhury, M. Hitchens, H. Paik, and S. S. Kanhere, ``Zero trust-driven access control delegation using blockchain,'' \emph{Blockchain: Research and Applications}, vol. 7, no. 1, Art. no. 100319, 2026. \href{https://doi.org/10.1016/j.bcra.2025.100319}{doi:\texttt{10.1016/j.bcra.2025.100319}}
+
+\bibitem{ref17}
+E. Jamwal, P. Srivastava, and P. S. Chakraborty, ``Blockchain-enabled zero-trust framework for secure cloud data sharing: survey,'' in \emph{Proc. 2026 Int. Conf. Intell. Syst. Eng., Secured Syst. Cybersecurity (ICISESSC)}, 2026. \href{https://doi.org/10.1109/ICISESSC68634.2026.11542695}{doi:\texttt{10.1109/ICISESSC68634.2026.11542695}}
+
+\bibitem{ref18}
+M. Farhan \emph{et al.}, ``ZTF-SF: a zero-trust blockchain-enabled IIoT framework for secure smart factories,'' in \emph{Proc. 2026 2nd Int. Conf. Comput. Intell. Approaches Appl. (ICCIAA)}, 2026. \href{https://doi.org/10.1109/ICCIAA68481.2026.11543806}{doi:\texttt{10.1109/ICCIAA68481.2026.11543806}}
+
+\bibitem{ref19}
+Z. Wang, Y. Guo, and Y. Guo, ``Blockchain-based zero-trust continuous authentication scheme for medical IoT,'' \emph{Journal of Parallel and Distributed Computing}, vol. 217, Art. no. 105333, 2026. \href{https://doi.org/10.1016/j.jpdc.2026.105333}{doi:\texttt{10.1016/j.jpdc.2026.105333}}
+
+\bibitem{ref20}
+M. James, T. Newe, D. O'Shea, and G. D. O'Mahony, ``Authentication and authorization in zero trust IoT: A survey,'' in \emph{Proc. Irish Signals and Systems Conf. (ISSC)}, 2024. \href{https://doi.org/10.1109/ISSC61953.2024.10603175}{doi:\texttt{10.1109/ISSC61953.2024.10603175}}
+
+\bibitem{ref21}
+R. Kumar and R. Sharma, ``A comprehensive approach to industry 4.0 security: blockchain and dynamic access control integration,'' in \emph{Proc. 2024 6th Int. Conf. Computational Intelligence and Communication Technologies (CCICT)}, 2024, pp. 477--484. \href{https://doi.org/10.1109/CCICT62777.2024.00080}{doi:\texttt{10.1109/CCICT62777.2024.00080}}
+
+\bibitem{ref22}
+M. A. Azad, S. Abdullah, J. Arshad, H. Lallie, and Y. H. Ahmed, ``Verify and trust: a multidimensional survey of zero-trust security in the age of IoT,'' \emph{Internet of Things}, vol. 27, Art. no. 101227, 2024. \href{https://doi.org/10.1016/j.iot.2024.101227}{doi:\texttt{10.1016/j.iot.2024.101227}}
+
+\bibitem{ref23}
+N. Nahar, K. Andersson, O. Schelén, and S. Saguna, ``A survey on zero trust architecture: applications and challenges of 6G networks,'' \emph{IEEE Access}, vol. 12, pp. 94753--94764, 2024. \href{https://doi.org/10.1109/ACCESS.2024.3425350}{doi:\texttt{10.1109/ACCESS.2024.3425350}}
+
+\bibitem{ref24}
+Y. T. Bhole and P. R. Deshmukh, ``Runtime-enforceable application-layer zero trust with continuous trust-aware authorization,'' J. Inf. Secur. Appl., vol. 104, Art. no. 104699, 2026. doi:10.1016/j.jisa.2026.104699
+
+\bibitem{ref25}
+Z. Wei, O. M. Ameer, Y. Zhang, and N. Borisov, ``Prezta: Provable remote execution of zero-trust authorization using SNARKs,'' in \emph{Proc. 35th USENIX Security Symp.}, Baltimore, MD, USA, Aug. 2026, pp. 5811--5830. \href{https://www.usenix.org/conference/usenixsecurity26/presentation/wei-zhongjing}{usenix.org/conference/usenixsecurity26/presentation/wei-zhongjing}
+
+\bibitem{ref26}
+J. Ren, J. Zhang, Y. Ren, and J. Xu, ``Blockchain-based self-sovereign identity management mechanism in AIoT environments,'' \emph{Electronics}, vol. 14, no. 19, p. 3954, 2025. \href{https://doi.org/10.3390/electronics14193954}{doi:\texttt{10.3390/electronics14193954}}
+
+\bibitem{ref27}
+G. Ali, S. Shah, M. Elaffendi, and N. Ahmad, ``Blockchain-based access management framework for interoperable digital twins in industrial IoT,'' \emph{Frontiers in Blockchain}, vol. 8, Art. no. 1693926, 2025. \href{https://doi.org/10.3389/fbloc.2025.1693926}{doi:\texttt{10.3389/fbloc.2025.1693926}}
+
+\bibitem{ref28}
+S. Liu, L. Chen, H. Yu, S. Gao, and H. Fang, ``BP-AKAA: Blockchain-enforced privacy-preserving authentication and key agreement and access control for IIoT,'' J. Inf. Secur. Appl., vol. 73, Art. no. 103443, 2023. doi:10.1016/j.jisa.2023.103443
+
+\bibitem{ref29}
+S. Wang, H. Li, J. Chen, J. Wang, and Y. Deng, ``DAG blockchain-based lightweight authentication and authorization scheme for IoT devices,'' J. Inf. Secur. Appl., vol. 66, Art. no. 103134, 2022. doi:10.1016/j.jisa.2022.103134
+
+\bibitem{ref30}
+W. Deng, J. Li, H. Yan, A. S. Voundi Koe, T. Huang, J. Wang, and C. Peng, ``Self-sovereign identity management in ciphertext policy attribute based encryption for IoT protocols,'' J. Inf. Secur. Appl., vol. 86, Art. no. 103885, 2024. doi:10.1016/j.jisa.2024.103885
+
+\bibitem{ref31}
+A. Philipp and A. Küpper, ``DAXiot: A decentralized authentication and authorization scheme for dynamic IoT networks,'' arXiv:2307.06919, 2023. \href{https://doi.org/10.48550/arXiv.2307.06919}{doi:\texttt{10.48550/arXiv.2307.06919}}
+
+\bibitem{ref32}
+C. Mazzocca, A. Acar, S. Uluagac, and R. Montanari, ``EVOKE: Efficient revocation of verifiable credentials in IoT networks,'' in \emph{Proc. 33rd USENIX Security Symp.}, Philadelphia, PA, USA, Aug. 2024, pp. 1279--1295. \href{https://www.usenix.org/system/files/usenixsecurity24-mazzocca.pdf}{usenix.org (PDF)}
+
+\bibitem{ref33}
+J. Höglund, M. Furuhed, and S. Raza, ``Lightweight certificate revocation for low-power IoT with end-to-end security,'' J. Inf. Secur. Appl., vol. 73, Art. no. 103424, 2023. doi:10.1016/j.jisa.2023.103424
+
+\bibitem{ref34}
+A. Kumar, B. Sharma, R. K. Kaushal, and I. Ben Dhaou, ``Privacy-preserving identity management system leveraging blockchain technology,'' in \emph{Proc. 15th IEEE Int. Conf. Commun. Syst. Netw. Technol. (CSNT)}, 2026, pp. 625--631. \href{https://doi.org/10.1109/CSNT69054.2026.11502058}{doi:\texttt{10.1109/CSNT69054.2026.11502058}}
+
+\bibitem{ref35}
+U. Roy and N. Ghosh, ``BloAC: A blockchain-based secure access control management for the Internet of Things,'' J. Inf. Secur. Appl., vol. 87, Art. no. 103897, 2024. doi:10.1016/j.jisa.2024.103897
+
+\bibitem{ref36}
+P. Han, Z. Zhang, S. Ji, X. Wang, L. Liu, and Y. Ren, ``Access control mechanism for the Internet of Things based on blockchain and inner product encryption,'' J. Inf. Secur. Appl., vol. 74, Art. no. 103446, 2023. doi:10.1016/j.jisa.2023.103446
+
+\bibitem{ref37}
+Y. E. Rivera-Julio, E. A. Leal-Narváez, and J. Prieto Tejedor, ``Blockchain-backed revocation and Yang--Baxter consistency screening for zero-trust IoT admission control,'' \emph{Sensors}, vol. 26, no. 18, Art. no. 5960, 2026. \href{https://doi.org/10.3390/s26185960}{doi:\texttt{10.3390/s26185960}}
+
+\bibitem{ref38}
+M. Usama, A. Aziz, N. Alasbali, N. Alturki, M. Hanif, and M. Ur Rehman, ``Blockchain-enabled identity management for IoT: a multi-layered defense against adversarial AI,'' \emph{Scientific Reports}, vol. 16, Art. no. 4371, 2026. \href{https://doi.org/10.1038/s41598-026-35208-y}{doi:\texttt{10.1038/s41598-026-35208-y}}
+
+\bibitem{ref39}
+A. K. Tom, A. Khraisat, T. Jan, M. Whaiduzzaman, T. D. Nguyen, and A. Alazab, ``Survey of federated learning for cyber threat intelligence in Industrial IoT: Techniques, applications and deployment models,'' \emph{Future Internet}, vol. 17, no. 9, Art. no. 409, 2025. \href{https://doi.org/10.3390/fi17090409}{doi:\texttt{10.3390/fi17090409}}
+
+\bibitem{ref40}
+E. Amer, B. A. S. Al-rimy, and S. El-Sappagh, ``Strengthening ICS defense: Modbus-NFA behavior model for enhanced anomaly detection,'' J. Inf. Secur. Appl., vol. 89, Art. no. 103990, 2025. doi:10.1016/j.jisa.2025.103990
+
+\bibitem{ref41}
+W. Shujaa, M. Alanzi, and S. Sankaranarayanan, ``Enhancing IoT security through blockchain integration,'' \emph{Frontiers in Computer Science}, vol. 7, Art. no. 1670473, 2025. \href{https://doi.org/10.3389/fcomp.2025.1670473}{doi:\texttt{10.3389/fcomp.2025.1670473}}
+
+\bibitem{ref42}
+A. Hassan, I. Makhdoom, W. Iqbal, A. Ahmad, and A. Raza, ``From trust to truth: Advancements in mitigating the blockchain oracle problem,'' \emph{J. Netw. Comput. Appl.}, vol. 217, Art. no. 103672, 2023. \href{https://doi.org/10.1016/j.jnca.2023.103672}{doi:\texttt{10.1016/j.jnca.2023.103672}}
+
+\bibitem{ref43}
+Z. Wei \emph{et al.}, ``Survey on quality assurance of smart contracts,'' \emph{ACM Comput. Surv.}, vol. 57, no. 2, Art. no. 32, 2024. \href{https://doi.org/10.1145/3695864}{doi:\texttt{10.1145/3695864}}
+
+\bibitem{ref44}
+M. T. Ta and T. Q. Do, ``A study on gas cost of Ethereum smart contracts and performance of blockchain on simulation tool,'' \emph{Peer-to-Peer Networking and Applications}, vol. 17, no. 1, pp. 200--212, 2024. \href{https://doi.org/10.1007/s12083-023-01598-3}{doi:\texttt{10.1007/s12083-023-01598-3}}
+
+\bibitem{ref45}
+M. R. Hasan, A. Alazab, S. B. Joy, M. N. Uddin, M. A. Uddin, A. Khraisat, I. Gondal, W. F. Urmi, and M. A. Talukder, ``Smart contract-based access control framework for Internet of Things devices,'' \emph{Computers}, vol. 12, no. 11, Art. no. 240, 2023. \href{https://doi.org/10.3390/computers12110240}{doi:\texttt{10.3390/computers12110240}}
+
+\bibitem{ref46}
+E. U. Haque, A. Shah, J. Iqbal, S. S. Ullah, R. Alroobaea, and S. Hussain, ``A scalable blockchain based framework for efficient IoT data management using lightweight consensus,'' \emph{Scientific Reports}, vol. 14, Art. no. 7841, 2024. \href{https://doi.org/10.1038/s41598-024-58578-7}{doi:\texttt{10.1038/s41598-024-58578-7}}
+
+\bibitem{ref47}
+A. K. Peepliwal, H. M. Pandey, S. Prakash, A. A. Mahajan, S. S. Chowhan, V. Kumar, and R. Sharma, ``A prototype model of zero trust architecture blockchain with EigenTrust-based practical Byzantine fault tolerance protocol to manage decentralized clinical trials,'' \emph{Blockchain: Research and Applications}, Art. no. 100232, 2024. \href{https://www.sciencedirect.com/science/article/pii/S2096720924000459}{doi:10.1016/j.bcra.2024.100232}
+
+\bibitem{ref48}
+Y. Madhwal \emph{et al.}, ``Empowering autonomous IoT devices in blockchain through gasless transactions,'' \emph{Blockchain: Research and Applications}, vol. 6, no. 2, Art. no. 100257, 2025. \href{https://doi.org/10.1016/j.bcra.2024.100257}{doi:\texttt{10.1016/j.bcra.2024.100257}}
+
+\bibitem{ref49}
+L. Ren, H. Li, Y. Liu, D. Liao, M. Zhang, and H. Jin, ``Identity trust management based on differential privacy for internet of vehicles,'' \emph{Scientific Reports}, vol. 16, Art. no. 20921, 2026. \href{https://doi.org/10.1038/s41598-026-50273-z}{doi:\texttt{10.1038/s41598-026-50273-z}}
+
+\bibitem{ref50}
+A. Alsaedi, N. Moustafa, Z. Tari, A. Mahmood, and A. Anwar, ``TON\_IoT telemetry dataset: A new generation dataset of IoT and IIoT for data-driven intrusion detection systems,'' \emph{IEEE Access}, vol. 8, pp. 165130--165150, 2020. \href{https://doi.org/10.1109/ACCESS.2020.3022862}{doi:\texttt{10.1109/ACCESS.2020.3022862}}
+
+\bibitem{ref51}
+N. Moustafa, ``A new distributed architecture for evaluating AI-based security systems at the edge: Network TON\_IoT datasets,'' \emph{Sustainable Cities and Society}, vol. 72, Art. no. 102994, 2021. \href{https://doi.org/10.1016/j.scs.2021.102994}{doi:\texttt{10.1016/j.scs.2021.102994}}
+
+\bibitem{ref52}
+T. M. Booij, I. Chiscop, E. Meeuwissen, N. Moustafa, and F. T. H. den Hartog, ``ToN\_IoT: The role of heterogeneity and the need for standardization of features and attack types in IoT network intrusion data sets,'' \emph{IEEE Internet Things J.}, vol. 9, no. 1, pp. 485--496, 2022. \href{https://doi.org/10.1109/JIOT.2021.3085194}{doi:\texttt{10.1109/JIOT.2021.3085194}}
+
+\bibitem{ref53}
+M. A. Teixeira, T. Salman, M. Zolanvari, R. Jain, N. Meskin, and M. Samaka, ``SCADA system testbed for cybersecurity research using machine learning approach,'' \emph{Future Internet}, vol. 10, no. 8, Art. no. 76, 2018. \href{https://doi.org/10.3390/fi10080076}{doi:\texttt{10.3390/fi10080076}}
+
+\bibitem{ref54}
+M. A. Teixeira, M. Zolanvari, and R. Jain, ``WUSTL-IIOT-2018 dataset for ICS (SCADA) cybersecurity research,'' IEEE DataPort, 2018. \href{https://doi.org/10.21227/kzgp-7t84}{doi:\texttt{10.21227/kzgp-7t84}}
+
+\bibitem{ref55}
+M. Zolanvari, M. A. Teixeira, L. Gupta, K. M. Khan, and R. Jain, ``Machine learning-based network vulnerability analysis of industrial Internet of Things,'' \emph{IEEE Internet Things J.}, vol. 6, no. 4, pp. 6822--6834, 2019. \href{https://doi.org/10.1109/JIOT.2019.2912022}{doi:\texttt{10.1109/JIOT.2019.2912022}}
+
+\bibitem{ref56}
+M. Zolanvari, ``WUSTL-IIOT-2021,'' IEEE DataPort, 2021. \href{https://doi.org/10.21227/yftq-n229}{doi:\texttt{10.21227/yftq-n229}}
+
+\end{thebibliography}
+\end{document}

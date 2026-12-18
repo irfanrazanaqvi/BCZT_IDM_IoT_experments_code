@@ -1,0 +1,69 @@
+\section{Security Analysis}\label{sec:security}
+The contracts are deterministic state machines, so the proofs are short. They show that the logic meets goals G1--G7 under A1--A5, and they do not show that any particular deployment is secure.
+
+\subsection{Security Properties}\label{sec:props}
+\begin{proposition}[Immediate revocation on the audited path, G1]\label{prop:revoke}
+If \texttt{revokeDevice(did)} (or \texttt{revokeBatch} containing \texttt{did}) is included in a finalized block, every later call to \texttt{evaluateAccess} for \texttt{did} returns DENY.
+\end{proposition}
+\emph{Proof.} By A1, the call sees finalized state in which $\mathrm{status}(\mathrm{did})=$ REVOKED. No function moves a device out of REVOKED, and step~1 of Algorithm~1 runs before all other checks and denies every status other than ACTIVE. \hfill$\square$
+
+\begin{proposition}[Bounded exposure on the fast path, G1]\label{prop:stale}
+Suppose a revocation finalizes at time $t_f$ and a PEP satisfies A5. (This is an assumption about the deployment and not a guarantee of the contracts: if the replica lags by more than $\Delta$, the bound fails.) A fast-path request evaluated at time $\tau\ge t_f+\Delta$ is denied. If the device submits at most $\rho$ accepted requests per second, then at most $\rho\Delta$ requests are accepted after $t_f$.
+\end{proposition}
+\emph{Proof.} By A5, the replica shows status REVOKED from $t_f+\Delta$ onward, and the fast path denies devices that are not ACTIVE before any other check. The requests accepted after $t_f$ therefore lie in $[t_f,t_f+\Delta)$, an interval that contains at most $\rho\Delta$ of them. \hfill$\square$
+
+\begin{proposition}[Replay resistance, G2]\label{prop:replay}
+For a single PEP and any $(\mathrm{did},c)$, where $c$ is a nonce (audited path) or a counter value (fast path), at most one evaluation returns ALLOW or STEP\_UP.
+\end{proposition}
+\emph{Proof.} Audited path: the test-and-set of the used-nonce flag happens within one transaction, and transactions run one after another, so a second evaluation finds the flag set and denies at step~2. Fast path: the PEP accepts only counters above the stored maximum and then stores the new value, so a repeated or older counter is denied. In a zone with several PEPs, the identity of the PEP has to be bound into the signed message, so that a request captured at one PEP is useless at another. Our testbed uses a single PEP. \hfill$\square$
+
+\begin{proposition}[Attestation unforgeability, G3]\label{prop:oracle}
+A PPT adversary that does not hold $sk_\mathcal{O}$ can obtain ALLOW or STEP\_UP for a pair $(T,A)$ that $\mathcal{O}$ has not attested for that request only with negligible probability.
+\end{proposition}
+\emph{Proof.} The score checks are reached only if the attestation has not expired and its signature over $(\mathrm{did},\mathrm{res},T,A,t_{\mathrm{valid}},\mathrm{nonce})$ verifies under $pk_\mathcal{O}$. Producing a valid signature for a different $(T,A)$, or for a later $t_{\mathrm{valid}}$, would be an EUF-CMA forgery (A2). Because the nonce is part of the message, an attestation cannot be transferred to another request. Because of the expiry, a good score attested long ago cannot be presented after the device has degraded. Altering only $A$, or only $t_{\mathrm{valid}}$, changes the signed message, as the contract tests demonstrate. \hfill$\square$
+
+\begin{proposition}[Key-reuse prevention, G4]\label{prop:key}
+Once a revocation is finalized, \texttt{registerDevice} reverts when called with the same key hash.
+\end{proposition}
+\emph{Proof.} Revocation sets $\mathrm{revokedKey}[\mathrm{H}(pk)]$, and registration reverts when that flag is set. The DID is a function of $\mathrm{H}(pk)$, so a new identity requires a new key, which the adversary does not have unless it has compromised another device. \hfill$\square$
+
+\begin{proposition}[Governance safety and liveness, G6]\label{prop:gov}
+Consider $N$ voters, a quorum $q$, and locked governance. (a) A revocation, reinstatement or batch recall executes only if at least $q$ distinct voters approved it. (b) A set of at most $N-q$ voters cannot stop a proposal that the other $q$ voters approve. (c) A coalition of at most $q-1$ voters cannot execute any of these actions. (d) No single party, the administrator included, can revoke or reinstate a device, and the most that a registrar can do alone is suspend.
+\end{proposition}
+\emph{Proof.} (a) \texttt{hasVoted} prevents repeat votes and \texttt{isVoter} excludes outsiders. The approval counter reaches $q$ only when $q$ distinct voters have approved, and \texttt{revokeDevice} is called only then. (b) Denials end a proposal only when they exceed $N-q$. At most $N-q$ dissenters cannot reach that count, so the $q$ approvers can always finish. (c) Fewer than $q$ approvals never trigger execution. (d) After \texttt{lockGovernance}, the governor set of the registry is exactly the governance contract. The functions \texttt{revokeDevice}, \texttt{revokeBatch} and \texttt{reinstateDevice} are the only ones that reach REVOKED or leave SUSPENDED, and the contract tests confirm that the former administrator is rejected. Liveness is conditional, because it requires at least $q$ voters to take part. \hfill$\square$
+
+\begin{proposition}[Spoofing, the gate and strictness, G5]\label{prop:bound}
+(a) If two scores $T,T'$ differ only in signal $s_j$, which has weight $w_j$, then $|T-T'|\le w_j$. (b) On a resource with gate $g$, every ALLOW satisfies $A\le g$. (c) On a strict resource, every ALLOW satisfies $T\ge\theta+m$. (d) For an attacker with $P=N=R=1$, we have $T=1-w_bA$, and the attacker is accepted on a strict resource if and only if $A\le\min\{g,(1-\theta-m)/w_b\}$.
+\end{proposition}
+\emph{Proof.} (a) We have $T-T'=w_j(s_j-s_j')$ and $|s_j-s_j'|\le1$. (b) and (c) are steps 6 and 8 of Algorithm~1. (d) Substitution gives $T=0.3+0.3(1-A)+0.2+0.2=1-0.3A$, and ALLOW requires both $A\le g$ and $T\ge\theta+m$. \hfill$\square$
+
+\emph{Corollary (what a fixed threshold cannot do).} With the default weights, a fully spoofing attacker has $T\ge0.70$ even at $A=1$. On a non-strict resource with $\theta=0.55$ and no gate, \emph{no} anomaly value therefore leads to such an attacker being denied. For the tiers of Table~\ref{tab:tiers}, the bound $(1-\theta-m)/w_b$ equals $0.83$ (T2) and $0.60$ (T3), which is above the gates $0.30$ and $0.20$. It is the \emph{gate}, and not the score, that stops the attacker, and the remaining risk is the set of attackers who keep $A\le g$. Section~\ref{sec:gate_eval} measures how that remainder behaves.
+
+\subsection{Trust Anchors: Oracle, Voters and Collusion}\label{sec:anchors}
+The guarantees depend on two trusted parties that the design does not eliminate. \emph{The trust oracle} signs the context signals. If its key is stolen, an attacker can attest any posture and network context, which defeats the gate (Proposition~\ref{prop:bound}(d)) but leaves revocation and replay protection intact, because the status and nonce checks do not involve the oracle. A compromised oracle therefore reduces continuous authorization to signature plus status. The remedy is a threshold-signed oracle ($t$ of $n$ attesters run by different organizations) with periodic key rotation recorded as a role change. We recommend it but have not implemented it. \emph{The voters} are the named members of the consortium (for example the manufacturer, the operator and an auditor). In our contracts the voter set is fixed at deployment. Admitting or removing a voter should itself require the same quorum, which we have not implemented. Governance limits what colluding voters can do: fewer than $q$ cannot revoke any device (Proposition~\ref{prop:gov}), whereas $q$ or more can revoke any device, which amounts to a denial of service against the plant. Admission, and not cryptography, excludes Sybil voters: voters are identified organizations that join by agreement, so this defence is legal and organizational, and the chain cannot enforce it. The choice of $N$ and $q$ is thus a governance decision, since a larger $N$ raises the collusion threshold and also the gas cost (317k--805k gas for $N=5$--$21$).
+
+\subsection{Alignment with the NIST Zero Trust Tenets}\label{sec:tenets}
+Table~\ref{tab:tenets} maps the seven tenets of the National Institute of Standards and Technology (NIST) SP~800-207 \cite{nist800207} onto the design and states where the design falls short.
+
+\begin{table}[t]
+\centering
+\caption{Design against the seven NIST SP~800-207 tenets}
+\label{tab:tenets}
+\scriptsize
+\begin{tabular}{@{}p{2.2cm}p{1.1cm}p{3.6cm}@{}}
+\toprule
+\textbf{Tenet} & \textbf{Status} & \textbf{How, and where it stops} \\
+\midrule
+1 All data sources and services are resources & Partial & Device-to-resource requests are covered by criticality tier; users and applications are out of scope. \\
+2 All communication is secured regardless of location & Not covered & Requests are signed and replay-protected; channel confidentiality (TLS, OPC UA security) is assumed off-chain. \\
+3 Access is granted per session & Met, stricter & Decided per request, not per session. \\
+4 Access follows dynamic policy (identity, device state, behaviour) & Met & Tiered score of behaviour, posture, network and reliability; posture and network inputs are synthetic in our experiments. \\
+5 Integrity and posture of all assets are monitored & Partial & Posture is an oracle-attested input; attestation and monitoring are off-chain dependencies (A3). \\
+6 Authentication and authorization are dynamic and enforced before access & Met & Signature, status and policy are checked before each decision; the fast path has the bounded exposure of Proposition~\ref{prop:stale}. \\
+7 Information on assets, traffic and access is collected to improve posture & Partial & Decisions are logged and anchored; telemetry collection and policy learning are not evaluated. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Residual Risks}\label{sec:residual}
+The properties say nothing about four matters: (i) compromised validators or oracle keys (A1, A4); (ii) a stolen key used by an attacker who behaves like the owner until revoked, which no continuous scheme can tell apart from the owner except through behaviour; (iii) side-channel extraction of keys; and (iv) defects in smart contracts, for which the quality-assurance literature recommends testing, verification and audit \cite{wei2024quality}. In addition, the trust oracle is a trusted data source, which is the blockchain-oracle problem in a specific form \cite{hassan2023oracle}, and a threshold-signed oracle would reduce it (Section~\ref{sec:disc}). All properties hold under A1--A5 (Section~\ref{sec:sysmodel}), and the contracts themselves are not formally verified. Finally, the nonce set uses one storage slot for each accepted audited request, so a long-lived deployment needs epoch-based pruning.

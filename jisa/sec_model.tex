@@ -1,0 +1,52 @@
+\section{Industrial Requirements, System and Threat Model}\label{sec:model}
+
+\subsection{Requirements Specific to Industrial Settings}\label{sec:reqs}
+Six requirements shape the design. They are our own reading of OT security guidance \cite{stouffer2023sp80082} and of the identity literature surveyed above, and they are not a standard.
+\begin{itemize}[leftmargin=1.1em,itemsep=0pt,topsep=1pt]
+  \item \textbf{R1 Multi-party authority.} No single organization, whether operator, manufacturer or integrator, may revoke or reinstate a device on its own.
+  \item \textbf{R2 Consequence-aware verification.} The more a target resource matters, the more evidence a request needs before it is accepted. Reading telemetry is not the same as rewriting a controller's program.
+  \item \textbf{R3 Predictable, available enforcement.} The usual decision has to be fast and cannot rely on the ledger being reachable. Consensus latency is tolerable only for rare, high-consequence actions.
+  \item \textbf{R4 Brownfield coexistence.} Devices that cannot hold a key or run a signature scheme must still be representable, without weakening the identities of devices that can.
+  \item \textbf{R5 Recall at fleet scale.} It must be possible to withdraw a vulnerable firmware generation from thousands of devices within a bounded number of blocks.
+  \item \textbf{R6 Auditability.} Every decision, including those made locally for speed, must be attributable and show tampering afterwards.
+\end{itemize}
+\emph{Scope.} We address the supervisory, engineering and maintenance plane: historian writes, setpoint changes, program and firmware downloads, and telemetry reads. Hard real-time cyclic I/O between a controller and its field devices, which needs determinism at the millisecond or microsecond level, is outside our scope. Authorizing each message would be unsuitable there.
+
+\subsection{System Model and Assumptions}\label{sec:sysmodel}
+Each device in $\mathcal{D}$ holds a signing key pair $(sk_i,pk_i)$ generated at commissioning. The exception is a \emph{legacy} subset, which a protocol gateway represents through a proxy identity. Zone gateways are the Policy Enforcement Points (PEPs). A trust oracle $\mathcal{O}$ with key $sk_\mathcal{O}$ attests the context signals. A provisioning service holds the registrar role, and an optional set of $N$ voters (for example the manufacturer, the operator and an auditor) governs revocation. A consortium of $V$ validators runs a permissioned PoA chain. We make the following assumptions:
+\begin{itemize}[leftmargin=1.1em,itemsep=0pt,topsep=1pt]
+  \item \textbf{A1 (ledger integrity).} Fewer than one third of the validators are Byzantine, which is the fault bound of QBFT-style consensus. Finalized state is therefore immutable and visible to later contract calls. (A simple majority of honest validators suffices for the voter quorum below, but it is \emph{not} enough for the safety of the ledger.)
+  \item \textbf{A2 (cryptography).} Ed25519 and ECDSA over secp256k1 are existentially unforgeable under chosen-message attack (EUF-CMA), and SHA-256 and Keccak-256 are collision resistant.
+  \item \textbf{A3 (key custody).} A device key remains secret until the adversary compromises that device. Attestation, secure boot and key custody are off-chain dependencies that the ledger cannot enforce \cite{shujaa2025enhancing}.
+  \item \textbf{A4 (role keys).} The keys of the policy administrator and of the oracle are uncompromised, and at most $q-1$ voter keys are compromised.
+  \item \textbf{A5 (replica freshness).} A zone replica applies every finalized registry event within $\Delta$ seconds of its finality. $\Delta$ is an operational parameter (for example the block interval plus a polling or subscription delay) and not a guarantee of the protocol.
+\end{itemize}
+
+\subsection{Adversary Model and Security Goals}\label{sec:adversary}
+The adversary controls the network between devices and PEPs, and so can observe, replay, drop and inject messages. It may compromise a bounded set of devices and obtain their keys, may enrol devices of its own, and controls the context signals reported by any device it has compromised. It cannot break A1--A5. We also consider an \emph{insider}: one organization that holds the registrar role and tries to revoke or reinstate devices to its own advantage. Table~\ref{tab:threats} maps each threat to its mitigation and to the supporting evidence.
+
+\begin{table}[t]
+\centering
+\caption{Threat model: adversary actions, mitigations and evidence}
+\label{tab:threats}
+\small
+\renewcommand{\arraystretch}{1.3}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{5.3cm}>{\raggedright\arraybackslash}p{6.1cm}>{\raggedright\arraybackslash}p{3.6cm}@{}}
+\toprule
+\textbf{Threat} & \textbf{Mitigation} & \textbf{Evidence} \\
+\midrule
+T1 Replay & Nonce set (audited) or monotonic counter (fast path) & Prop.~\ref{prop:replay}; Sec.~\ref{sec:attacks} \\
+T2 Impersonation / forgery & Signature checked against on-chain key & Sec.~\ref{sec:attacks} \\
+T3 Use after revocation & Status first on every call; terminal REVOKED & Props.~\ref{prop:revoke}, \ref{prop:stale}; Sec.~\ref{sec:baselines} \\
+T4 Re-enrolment of a revoked key & Key-hash blacklist & Prop.~\ref{prop:key} \\
+T5 Self-declared trust or tampered anomaly value & Oracle signature over $(\mathrm{did},\mathrm{res},T,A,t_{\mathrm{valid}},\mathrm{nonce})$ with an expiry time & Prop.~\ref{prop:oracle} \\
+T6 Signal spoofing / mimicry & Bounded signal weights, anomaly gate, strict tiers & Prop.~\ref{prop:bound}; Secs.~\ref{sec:tiers_eval}, \ref{sec:gate_eval} \\
+T7 Insider revokes or reinstates at will & Quorum governance & Prop.~\ref{prop:gov}; Sec.~\ref{sec:governance_eval} \\
+T8 Legacy device impersonated behind a gateway & Proxy identity limited to low tiers & Sec.~\ref{sec:legacy} \\
+T9 Ledger or replica outage & Tier-dependent degraded mode & Sec.~\ref{sec:outage} \\
+T10 Validator collusion, oracle compromise & Out of scope (A1, A4) & Sec.~\ref{sec:disc} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The security goals are as follows. \textbf{G1}: no request is accepted from a revoked, suspended or unknown identity, immediately on the audited path and within $\Delta$ on the fast path. \textbf{G2}: each request is accepted at most once. \textbf{G3}: a device cannot raise its own trust or lower its own anomaly value. \textbf{G4}: a compromised key cannot be reused under a new identity. \textbf{G5}: the effect of any single context signal, and the conditions under which a spoofing attacker is accepted, are stated in closed form. \textbf{G6}: fewer than $q$ voters cannot revoke a device, and fewer than $N-q+1$ cannot block a revocation that $q$ voters approve. \textbf{G7}: every decision, including those on the fast path, is covered by an anchored commitment.
